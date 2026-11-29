@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,10 +10,13 @@ import (
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/trebi-ai/trebi-connectors/connectors/whatsapp-cli/internal/store"
 	"github.com/trebi-ai/trebi-connectors/connectors/whatsapp-cli/internal/wa"
 	"github.com/trebi-ai/trebi-connectors/connectors/whatsapp-cli/internal/wa/fakewa"
 	"github.com/trebi-ai/trebi-connectors/sdk"
@@ -26,15 +30,31 @@ var (
 
 func startAdapter(t *testing.T, f *fakewa.Client) (*sdktest.Conn, sdk.InitializeResult) {
 	t.Helper()
+	c, res, _ := startAdapterAt(t, f, "")
+	return c, res
+}
+
+// startAdapterAt writes seed to the store, then initializes with cursor.
+func startAdapterAt(t *testing.T, f *fakewa.Client, cursor string, seed ...store.UpsertMessageParams) (*sdktest.Conn, sdk.InitializeResult, *App) {
+	t.Helper()
 	a := newTestApp(t)
 	a.wa = f
+	for _, m := range seed {
+		chat, _ := types.ParseJID(m.ChatJID)
+		if err := a.db.UpsertChat(m.ChatJID, chatKind(chat), m.ChatName, m.Timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.db.UpsertMessage(m); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c := sdktest.Start(NewAdapter(a), sdk.WithStateDir(t.TempDir()))
 	t.Cleanup(func() { c.Close() })
-	res, err := c.Initialize(sdk.InitializeParams{Instance: sdk.InstanceInfo{Key: "k", Name: "wa"}})
+	res, err := c.Initialize(sdk.InitializeParams{Instance: sdk.InstanceInfo{Key: "k", Name: "wa"}, Cursor: cursor})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, res
+	return c, res, a
 }
 
 func waitStatus(t *testing.T, c *sdktest.Conn, want string) sdk.Status {
@@ -291,4 +311,212 @@ func TestAdapterGroupMentions(t *testing.T) {
 		t.Fatalf("replay: %+v", rep.Events)
 	}
 	check("replay", rep.Events[0], "")
+}
+
+func histMsg(id string, chat, sender types.JID, fromMe bool, ts time.Time, msg *waE2E.Message) *waHistorySync.HistorySyncMsg {
+	key := &waCommon.MessageKey{RemoteJID: proto.String(chat.String()), FromMe: proto.Bool(fromMe), ID: proto.String(id)}
+	if !sender.IsEmpty() {
+		key.Participant = proto.String(sender.String())
+	}
+	return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
+		Key: key, MessageTimestamp: proto.Uint64(uint64(ts.Unix())), Message: msg,
+	}}
+}
+
+func history(conv map[types.JID][]*waHistorySync.HistorySyncMsg) *events.HistorySync {
+	h := &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_RECENT.Enum()}
+	for chat, msgs := range conv {
+		h.Conversations = append(h.Conversations, &waHistorySync.Conversation{ID: proto.String(chat.String()), Messages: msgs})
+	}
+	return &events.HistorySync{Data: h}
+}
+
+func text(s string) *waE2E.Message { return &waE2E.Message{Conversation: proto.String(s)} }
+
+var (
+	t0       = time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	emmaLID  = types.JID{User: "6172086137084", Server: types.HiddenUserServer}
+	emmaPN   = types.JID{User: "5519971633816", Server: types.DefaultUserServer}
+	seedM0   = store.UpsertMessageParams{ChatJID: peer.String(), MsgID: "M0", SenderJID: peer.String(), Timestamp: t0, Text: "old"}
+	sentinel = func(f *fakewa.Client, ts time.Time) { f.Emit(live("SENTINEL", peer, peer, ts, text("sentinel"))) }
+)
+
+func waitIDs(t *testing.T, c *sdktest.Conn, want ...string) []sdk.Event {
+	t.Helper()
+	var out []sdk.Event
+	for i, id := range want {
+		ev := waitEvent(t, c)
+		if ev.ID != id {
+			t.Fatalf("event %d: got %s, want %s", i, ev.ID, id)
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+func TestAdapterCatchUpAfterLogin(t *testing.T) {
+	f := fakewa.New()
+	f.SetAuthed(false)
+	f.AddLID(emmaLID, emmaPN)
+	f.AddContact(emmaLID, types.ContactInfo{Found: true, PushName: "Emma L."})
+	status := types.JID{User: "status", Server: types.BroadcastServer}
+	news := types.JID{User: "120363111", Server: types.NewsletterServer}
+	f.SetConnectEvents(
+		live("L1", peer, peer, t0.Add(3*time.Hour), text("live")),
+		history(map[types.JID][]*waHistorySync.HistorySyncMsg{
+			emmaLID: {
+				histMsg("OLD", emmaLID, types.JID{}, false, t0.Add(-time.Hour), text("old")),
+				histMsg("A1", emmaLID, types.JID{}, false, t0.Add(time.Hour), text("missed")),
+				histMsg("A2", emmaLID, types.JID{}, true, t0.Add(2*time.Hour), text("my answer")),
+				histMsg("REACT", emmaLID, types.JID{}, false, t0.Add(2*time.Hour), &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+					Key: &waCommon.MessageKey{ID: proto.String("A1")}, Text: proto.String("👍"),
+				}}),
+				histMsg("EMPTY", emmaLID, types.JID{}, false, t0.Add(2*time.Hour), &waE2E.Message{}),
+			},
+			status: {histMsg("ST", status, emmaLID, false, t0.Add(time.Hour), text("story"))},
+			news:   {histMsg("NW", news, types.JID{}, false, t0.Add(time.Hour), text("news"))},
+		}),
+	)
+	c, _, _ := startAdapterAt(t, f, "M0", seedM0)
+	waitStatus(t, c, sdk.StateAuthRequired)
+	if err := c.Call(sdk.MethodAuthBegin, sdk.AuthBeginParams{Method: LoginQR}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, c, sdk.StateConnected)
+	sentinel(f, t0.Add(4*time.Hour))
+
+	evs := waitIDs(t, c, "L1", "A1", "A2", "SENTINEL")
+	if a1 := evs[1]; a1.Sender.ID != emmaPN.String() || a1.Sender.Name != "Emma L." || a1.Room.ID != emmaLID.String() || a1.Text != "missed" {
+		t.Fatalf("A1: %+v %+v %+v", a1, a1.Sender, a1.Room)
+	}
+	if a2 := evs[2]; !a2.Sender.Self {
+		t.Fatalf("A2: %+v", a2.Sender)
+	}
+}
+
+func TestAdapterCatchUpFirstLogin(t *testing.T) {
+	for _, cursor := range []string{"", "gone"} {
+		t.Run("cursor="+cursor, func(t *testing.T) {
+			f := fakewa.New()
+			f.SetAuthed(false)
+			f.SetConnectEvents(history(map[types.JID][]*waHistorySync.HistorySyncMsg{
+				peer: {histMsg("N1", peer, peer, false, t0.Add(time.Hour), text("new"))},
+			}))
+			c, _, _ := startAdapterAt(t, f, cursor)
+			waitStatus(t, c, sdk.StateAuthRequired)
+			if err := c.Call(sdk.MethodAuthBegin, sdk.AuthBeginParams{Method: LoginQR}, nil); err != nil {
+				t.Fatal(err)
+			}
+			waitStatus(t, c, sdk.StateConnected)
+			sentinel(f, t0.Add(2*time.Hour))
+			waitIDs(t, c, "SENTINEL")
+		})
+	}
+}
+
+func TestAdapterCatchUpWhileConnected(t *testing.T) {
+	f := fakewa.New()
+	c, _, _ := startAdapterAt(t, f, "M0", seedM0)
+	waitStatus(t, c, sdk.StateConnected)
+	f.Emit(live("L1", peer, peer, t0.Add(2*time.Hour), text("live")))
+	waitIDs(t, c, "L1")
+	f.Emit(history(map[types.JID][]*waHistorySync.HistorySyncMsg{peer: {
+		histMsg("B1", peer, peer, false, t0.Add(time.Hour), text("before the mark")),
+		histMsg("B2", peer, peer, false, t0.Add(3*time.Hour), text("after the mark")),
+	}}))
+	sentinel(f, t0.Add(4*time.Hour))
+	waitIDs(t, c, "B2", "SENTINEL")
+}
+
+func TestAdapterCatchUpOnDemand(t *testing.T) {
+	f := fakewa.New()
+	c, _, _ := startAdapterAt(t, f, "M0", seedM0)
+	waitStatus(t, c, sdk.StateConnected)
+	h := history(map[types.JID][]*waHistorySync.HistorySyncMsg{peer: {
+		histMsg("B1", peer, peer, false, t0.Add(time.Hour), text("new")),
+	}})
+	h.Data.SyncType = waHistorySync.HistorySync_ON_DEMAND.Enum()
+	f.Emit(h)
+	sentinel(f, t0.Add(2*time.Hour))
+	waitIDs(t, c, "SENTINEL")
+}
+
+func TestAdapterCatchUpLimit(t *testing.T) {
+	f := fakewa.New()
+	c, _, _ := startAdapterAt(t, f, "M0", seedM0)
+	waitStatus(t, c, sdk.StateConnected)
+	var msgs []*waHistorySync.HistorySyncMsg
+	var want []string
+	for i := 1; i <= catchUpLimit+1; i++ {
+		id := fmt.Sprintf("B%04d", i)
+		msgs = append(msgs, histMsg(id, peer, peer, false, t0.Add(time.Duration(i)*time.Second), text(id)))
+		if i > 1 {
+			want = append(want, id)
+		}
+	}
+	f.Emit(history(map[types.JID][]*waHistorySync.HistorySyncMsg{peer: msgs}))
+	sentinel(f, t0.Add(time.Hour))
+	waitIDs(t, c, append(want, "SENTINEL")...)
+}
+
+func TestAdapterStoredSender(t *testing.T) {
+	f := fakewa.New()
+	lid2 := types.JID{User: "200000000000002", Server: types.HiddenUserServer}
+	pn1 := types.JID{User: "5511900000001", Server: types.DefaultUserServer}
+	f.AddLID(emmaLID, pn1)
+	f.AddContact(pn1, types.ContactInfo{Found: true, FullName: "Ana Lima"})
+	status := types.JID{User: "status", Server: types.BroadcastServer}
+	row := func(id string, chat types.JID, sender string, fromMe bool, n int) store.UpsertMessageParams {
+		return store.UpsertMessageParams{ChatJID: chat.String(), MsgID: id, SenderJID: sender, FromMe: fromMe, Timestamp: t0.Add(time.Duration(n) * time.Second), Text: "t" + id}
+	}
+	c, _, _ := startAdapterAt(t, f, "M0", seedM0,
+		row("S1", emmaLID, emmaLID.String(), false, 1),
+		row("S2", lid2, lid2.String(), false, 2),
+		row("S3", peer, "5511777777777:3@s.whatsapp.net", false, 3),
+		row("S4", peer, "", true, 4),
+		row("S5", status, peer.String(), false, 5),
+	)
+	waitStatus(t, c, sdk.StateConnected)
+
+	check := func(what string, byID map[string]sdk.Event) {
+		t.Helper()
+		if s := byID["S1"]; s.Sender.ID != pn1.String() || s.Sender.Name != "Ana Lima" || s.Room.ID != emmaLID.String() || s.Room.Name != "Ana Lima" {
+			t.Fatalf("%s S1: %+v %+v", what, s.Sender, s.Room)
+		}
+		if s := byID["S2"]; s.Sender.ID != lid2.String() || s.Sender.Name != "" {
+			t.Fatalf("%s S2: %+v", what, s.Sender)
+		}
+		if s := byID["S3"]; s.Sender.ID != "5511777777777@s.whatsapp.net" {
+			t.Fatalf("%s S3: %+v", what, s.Sender)
+		}
+		if s := byID["S4"]; s.Sender.ID != "5511000000000@s.whatsapp.net" || !s.Sender.Self {
+			t.Fatalf("%s S4: %+v", what, s.Sender)
+		}
+	}
+
+	var rep sdk.ReplayResult
+	if err := c.Call(sdk.MethodEventsReplay, sdk.ReplayParams{After: "M0", Limit: 10}, &rep); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]sdk.Event{}
+	for _, ev := range rep.Events {
+		byID[ev.ID] = ev
+	}
+	if _, ok := byID["S5"]; ok || len(byID) != 4 {
+		t.Fatalf("replay events: %+v", rep.Events)
+	}
+	check("replay", byID)
+
+	byID = map[string]sdk.Event{}
+	for _, room := range []types.JID{emmaLID, lid2, peer} {
+		var page sdk.EventPage
+		if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: room.String(), Limit: 10}, &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range page.Events {
+			byID[ev.ID] = ev
+		}
+	}
+	delete(byID, "M0")
+	check("history", byID)
 }

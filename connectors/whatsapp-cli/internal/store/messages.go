@@ -225,6 +225,14 @@ type Cursor struct {
 	ID string
 }
 
+// Less reports whether c comes before o in the order of Page.
+func (c Cursor) Less(o Cursor) bool {
+	if a, b := unix(c.TS), unix(o.TS); a != b {
+		return a < b
+	}
+	return c.ID < o.ID
+}
+
 // PageParams selects messages with text or media. With Before, the page is
 // newest first; otherwise it is oldest first after After.
 type PageParams struct {
@@ -281,6 +289,13 @@ func (d *DB) Page(p PageParams) ([]Message, error) {
 func (d *DB) FindMessage(msgID string) (Message, error) {
 	row := d.sql.QueryRow(`SELECT `+pageColumns+` FROM messages m LEFT JOIN chats c ON c.jid = m.chat_jid
 		WHERE m.msg_id = ? ORDER BY m.ts DESC LIMIT 1`, msgID)
+	return scanPageRow(row)
+}
+
+// PageMessage reads one message by its key, with the columns of Page.
+func (d *DB) PageMessage(chatJID, msgID string) (Message, error) {
+	row := d.sql.QueryRow(`SELECT `+pageColumns+` FROM messages m LEFT JOIN chats c ON c.jid = m.chat_jid
+		WHERE m.chat_jid = ? AND m.msg_id = ?`, chatJID, msgID)
 	return scanPageRow(row)
 }
 

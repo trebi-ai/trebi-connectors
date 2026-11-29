@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
@@ -58,6 +59,7 @@ type Adapter struct {
 	app     *App
 	fetch   *http.Client
 	decrypt *decryptWatch
+	mark    mark
 
 	mu    sync.Mutex
 	queue []any
@@ -75,6 +77,14 @@ func NewAdapter(a *App) *Adapter {
 }
 
 func (d *Adapter) Initialize(ctx context.Context, in sdk.InitializeParams) (sdk.InitializeResult, error) {
+	if in.Cursor != "" {
+		switch m, err := d.app.db.FindMessage(in.Cursor); {
+		case err == nil:
+			d.mark.seed(store.Cursor{TS: m.Timestamp, ID: m.MsgID})
+		case !errors.Is(err, sql.ErrNoRows):
+			slog.Warn("find the cursor message", "err", err)
+		}
+	}
 	return sdk.InitializeResult{
 		Adapter:  sdk.AdapterInfo{Name: AdapterName, Version: d.app.Version()},
 		Account:  d.account(),
@@ -127,6 +137,7 @@ func (d *Adapter) BeginAuth(ctx context.Context, _ string, steps sdk.StepSink) e
 	if d.app.wa.IsAuthed() {
 		return sdk.Invalid("the session is already logged in; log out first")
 	}
+	d.mark.hold()
 	var stepErr error
 	err := d.app.wa.Connect(ctx, wa.ConnectOptions{
 		AllowQR: true,
@@ -260,7 +271,11 @@ func (d *Adapter) handle(ctx context.Context, e sdk.Emitter, evt any) (runState,
 		}
 		ev, ok := d.liveEvent(ctx, v)
 		if ok {
-			return runSame, e.Event(ev)
+			err := e.Event(ev)
+			if err == nil {
+				d.mark.sent(store.Cursor{TS: v.Info.Timestamp, ID: v.Info.ID})
+			}
+			return runSame, err
 		}
 	case *events.UndecryptableMessage:
 		if v.UnavailableType != "" || v.Info.IsFromMe {
@@ -274,7 +289,7 @@ func (d *Adapter) handle(ctx context.Context, e sdk.Emitter, evt any) (runState,
 			return runSame, e.Status(d.connectedStatus())
 		}
 	case *events.HistorySync:
-		d.storeHistory(ctx, v)
+		return runSame, d.storeHistory(ctx, e, v)
 	case *events.GroupInfo:
 		if v.Name != nil {
 			d.app.storeGroup(types.GroupInfo{JID: v.JID, GroupName: *v.Name})
@@ -315,12 +330,27 @@ func (d *Adapter) refreshGroups(ctx context.Context) {
 	})
 }
 
-func (d *Adapter) storeHistory(ctx context.Context, v *events.HistorySync) {
+// storeHistory stores a history sync. It then sends the stored messages
+// that are newer than the mark. An on-demand sync is a backfill of older
+// messages, so it sends nothing.
+func (d *Adapter) storeHistory(ctx context.Context, e sdk.Emitter, v *events.HistorySync) error {
+	at, known := d.mark.get()
+	catchUp := known && v.Data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND
+	var keys []msgKey
 	d.app.storeHistory(ctx, v, func(pm *wa.ParsedMessage, err error) {
 		if err != nil {
 			slog.Warn("store history message", "id", pm.ID, "err", err)
+			return
 		}
+		if !catchUp || pm.ReactionToID != "" || !at.Less(store.Cursor{TS: pm.Timestamp, ID: pm.ID}) {
+			return
+		}
+		if pm.Chat.Server == types.BroadcastServer || pm.Chat.Server == types.NewsletterServer {
+			return
+		}
+		keys = append(keys, msgKey{chat: pm.Chat.String(), at: store.Cursor{TS: pm.Timestamp, ID: pm.ID}})
 	})
+	return d.emitMissed(ctx, e, keys)
 }
 
 // messageData is the data of a message event.
@@ -558,7 +588,7 @@ func (d *Adapter) History(ctx context.Context, q sdk.HistoryQuery) (sdk.EventPag
 	}
 	page := sdk.EventPage{Events: []sdk.Event{}}
 	for i := len(msgs) - 1; i >= 0; i-- {
-		page.Events = append(page.Events, d.storedEvent(msgs[i]))
+		page.Events = append(page.Events, d.storedEvent(ctx, msgs[i]))
 	}
 	if q.Limit > 0 && len(msgs) == q.Limit {
 		page.Next = msgs[len(msgs)-1].MsgID
@@ -582,12 +612,20 @@ func (d *Adapter) Replay(ctx context.Context, after string, limit int) ([]sdk.Ev
 	}
 	out := []sdk.Event{}
 	for _, m := range msgs {
-		out = append(out, d.storedEvent(m))
+		if emittable(m) {
+			out = append(out, d.storedEvent(ctx, m))
+		}
+	}
+	if len(msgs) > 0 {
+		last := msgs[len(msgs)-1]
+		d.mark.sent(store.Cursor{TS: last.Timestamp, ID: last.MsgID})
 	}
 	return out, true, nil
 }
 
-func (d *Adapter) storedEvent(m store.Message) sdk.Event {
+// storedEvent maps a stored message. A LID sender becomes the phone JID,
+// as in liveEvent, and an empty name comes from the local name data.
+func (d *Adapter) storedEvent(ctx context.Context, m store.Message) sdk.Event {
 	kind := sdk.RoomDM
 	if strings.HasSuffix(m.ChatJID, "@"+types.GroupServer) {
 		kind = sdk.RoomGroup
@@ -600,10 +638,21 @@ func (d *Adapter) storedEvent(m store.Message) sdk.Event {
 		if acct := d.account(); acct != nil {
 			sender.ID = acct.ID
 		}
+	} else {
+		d.resolveSender(ctx, sender)
+	}
+	roomName := m.ChatName
+	if roomName == "" {
+		if chat, err := types.ParseJID(m.ChatJID); err == nil && !chat.IsEmpty() {
+			roomName = d.app.knownChatName(ctx, chat, "")
+		}
+		if roomName == "" && kind == sdk.RoomDM && !m.FromMe {
+			roomName = sender.Name
+		}
 	}
 	ev := sdk.Event{
 		ID: m.MsgID, Type: "message", TS: sdk.FormatTime(m.Timestamp),
-		Room:   &sdk.Room{ID: m.ChatJID, Name: m.ChatName, Kind: kind},
+		Room:   &sdk.Room{ID: m.ChatJID, Name: roomName, Kind: kind},
 		Sender: sender, Text: m.Text, ReplyTo: m.ReplyToID,
 	}
 	if m.MediaType != "" {
@@ -616,6 +665,35 @@ func (d *Adapter) storedEvent(m store.Message) sdk.Event {
 		}
 	}
 	return ev
+}
+
+// resolveSender maps a hidden or device ID of s to the phone JID, and fills
+// an empty name from local data.
+func (d *Adapter) resolveSender(ctx context.Context, s *sdk.Author) {
+	jid, err := types.ParseJID(s.ID)
+	if err != nil || jid.IsEmpty() {
+		return
+	}
+	jid = jid.ToNonAD()
+	var lid types.JID
+	if jid.Server == types.HiddenUserServer {
+		lid = jid
+		if pn, err := d.app.wa.PNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
+			jid = pn
+		}
+	}
+	s.ID = jid.String()
+	if s.Name != "" {
+		return
+	}
+	var pn types.JID
+	if jid.Server == types.DefaultUserServer {
+		pn = jid
+	}
+	if pn.IsEmpty() && lid.IsEmpty() {
+		return
+	}
+	s.Name = d.app.personName(ctx, pn, lid)
 }
 
 // ListRooms lists the known chats, newest first. The cursor is an offset.

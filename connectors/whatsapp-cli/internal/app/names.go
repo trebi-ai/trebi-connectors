@@ -130,24 +130,7 @@ func (a *App) mentionOf(ctx context.Context, raw string) wa.Mention {
 		return m
 	}
 
-	if !pn.IsEmpty() {
-		stored, _ := a.db.GetContact(pn.String())
-		if s := strings.TrimSpace(stored.Alias); s != "" {
-			m.Name = s
-			return m
-		}
-		if info, err := a.wa.GetContact(ctx, pn); err == nil {
-			if s := wa.BestContactName(info); s != "" {
-				m.Name = s
-				return m
-			}
-		}
-		if s := strings.TrimSpace(stored.Name); s != "" {
-			m.Name = s
-			return m
-		}
-	}
-	if s, _ := a.db.LastSenderName(pn.String(), lid.String()); s != "" {
+	if s := a.personName(ctx, pn, lid); s != "" {
 		m.Name = s
 		return m
 	}
@@ -155,6 +138,41 @@ func (a *App) mentionOf(ctx context.Context, raw string) wa.Mention {
 		m.Name = "+" + pn.User
 	}
 	return m
+}
+
+// personName returns the name of a person from local data only. pn and lid
+// can be empty. It tries the alias, the WhatsApp contacts, the stored
+// contacts, and the last sender name. It returns "" when no name is known.
+func (a *App) personName(ctx context.Context, pn, lid types.JID) string {
+	var jids []types.JID
+	for _, j := range []types.JID{pn, lid} {
+		if !j.IsEmpty() {
+			jids = append(jids, j)
+		}
+	}
+	stored := make([]store.Contact, len(jids))
+	for i, j := range jids {
+		stored[i], _ = a.db.GetContact(j.String())
+	}
+	if !pn.IsEmpty() {
+		if s := strings.TrimSpace(stored[0].Alias); s != "" {
+			return s
+		}
+	}
+	for _, j := range jids {
+		if info, err := a.wa.GetContact(ctx, j); err == nil {
+			if s := wa.BestContactName(info); s != "" {
+				return s
+			}
+		}
+	}
+	for _, c := range stored {
+		if s := strings.TrimSpace(c.Name); s != "" {
+			return s
+		}
+	}
+	s, _ := a.db.LastSenderName(pn.String(), lid.String())
+	return s
 }
 
 // rewriteMentions changes "@<user>" of each raw JID to "@<name>". A token

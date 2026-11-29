@@ -48,9 +48,12 @@ func historyConv(chat types.JID, name, id string) *waHistorySync.Conversation {
 func TestHistoryStoresConversationName(t *testing.T) {
 	d, f := newNamesAdapter(t)
 	ctx := context.Background()
-	d.storeHistory(ctx, &events.HistorySync{Data: &waHistorySync.HistorySync{
+	err := d.storeHistory(ctx, nopEmitter{}, &events.HistorySync{Data: &waHistorySync.HistorySync{
 		Conversations: []*waHistorySync.Conversation{historyConv(group, "Family", "H1")},
 	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if n := f.GroupInfoCalls(); n != 0 {
 		t.Fatalf("history called WhatsApp %d times", n)
@@ -212,5 +215,38 @@ func TestResolveMentions(t *testing.T) {
 				t.Fatalf("text: %q, want %q", pm.Text, want)
 			}
 		})
+	}
+}
+
+func TestPersonName(t *testing.T) {
+	a := newTestApp(t)
+	f := fakewa.New()
+	a.wa = f
+	ctx := context.Background()
+	lid := types.JID{User: "200000000000001", Server: types.HiddenUserServer}
+	pn := types.JID{User: "5511900000001", Server: types.DefaultUserServer}
+
+	if got := a.personName(ctx, pn, lid); got != "" {
+		t.Fatalf("nothing known: %q", got)
+	}
+	f.AddContact(lid, types.ContactInfo{Found: true, PushName: "Emma L."})
+	if got := a.personName(ctx, pn, lid); got != "Emma L." {
+		t.Fatalf("contact under the LID only: %q", got)
+	}
+	if got := a.personName(ctx, types.JID{}, lid); got != "Emma L." {
+		t.Fatalf("no phone JID: %q", got)
+	}
+	f.AddContact(pn, types.ContactInfo{Found: true, FullName: "Emma Lima"})
+	if got := a.personName(ctx, pn, lid); got != "Emma Lima" {
+		t.Fatalf("contact under the phone JID: %q", got)
+	}
+	if err := a.db.UpsertContact(pn.String(), pn.User, "", "Emma Lima", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.SetAlias(pn.String(), "Boss"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.personName(ctx, pn, lid); got != "Boss" {
+		t.Fatalf("alias: %q", got)
 	}
 }

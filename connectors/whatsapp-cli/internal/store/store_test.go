@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -444,5 +445,59 @@ func TestLastSenderName(t *testing.T) {
 	}
 	if name, err := db.LastSenderName("1@s.whatsapp.net", lid); err != nil || name != "Pierre-Yves Brunet" {
 		t.Fatalf("name: %q %v", name, err)
+	}
+}
+
+func TestCursorLess(t *testing.T) {
+	base := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
+	a := Cursor{TS: base, ID: "a"}
+	for _, tc := range []struct {
+		name string
+		c, o Cursor
+		want bool
+	}{
+		{"earlier second", a, Cursor{TS: base.Add(time.Second), ID: "a"}, true},
+		{"later second", Cursor{TS: base.Add(time.Second), ID: "a"}, a, false},
+		{"same second, lower id", a, Cursor{TS: base, ID: "b"}, true},
+		{"same second, higher id", Cursor{TS: base, ID: "b"}, a, false},
+		{"under one second is ignored", Cursor{TS: base.Add(900 * time.Millisecond), ID: "a"}, Cursor{TS: base, ID: "b"}, true},
+		{"equal", a, a, false},
+		{"zero time", Cursor{}, a, true},
+	} {
+		if got := tc.c.Less(tc.o); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPageMessage(t *testing.T) {
+	db := openTestDB(t)
+	chat := "123@s.whatsapp.net"
+	ts := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+	mentions := json.RawMessage(`[{"id":"1@s.whatsapp.net","name":"Ana","me":false}]`)
+	if err := db.UpsertChat(chat, "dm", "Alice", ts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertMessage(UpsertMessageParams{
+		ChatJID: chat, MsgID: "m1", SenderJID: chat, SenderName: "Alice", Timestamp: ts, Text: "hi",
+		MediaType: "image", Filename: "a.png", MimeType: "image/png", Mentions: mentions,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkMediaDownloaded(chat, "m1", "media/a.png", ts); err != nil {
+		t.Fatal(err)
+	}
+	m, err := db.PageMessage(chat, "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.SenderName != "Alice" || m.LocalPath != "media/a.png" || m.Filename != "a.png" || string(m.Mentions) != string(mentions) {
+		t.Fatalf("message: %+v", m)
+	}
+	if _, err := db.PageMessage(chat, "none"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing id: %v", err)
+	}
+	if _, err := db.PageMessage("other@s.whatsapp.net", "m1"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("other chat: %v", err)
 	}
 }

@@ -57,7 +57,7 @@ type Message struct {
 	Snippet     string
 	ReplyToID   string
 
-	// Set by Page and FindMessage only.
+	// Set by Page, FindMessage, and PageMessage only.
 	SenderName string
 	Filename   string
 	MimeType   string
