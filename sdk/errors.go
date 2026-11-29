@@ -69,6 +69,11 @@ func RateLimited(msg string, d time.Duration) *Error {
 // AuthRequired means the session is not valid.
 func AuthRequired(msg string) *Error { return &Error{Code: CodeAuthRequired, Message: msg} }
 
+// Locked means the vault needs an unlock. The wire error is auth_required.
+// The adapter also sends status auth_required with ReasonLocked, so that
+// the user sees the reason.
+func Locked(msg string) *Error { return AuthRequired(msg) }
+
 // NotFound means the room, thread, or message is gone.
 func NotFound(msg string) *Error { return &Error{Code: CodeNotFound, Message: msg} }
 

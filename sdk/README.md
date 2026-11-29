@@ -52,9 +52,16 @@ Add the optional interfaces for the features you have:
 | `Subscriber` | `subscriptions` | `subscriptions/options`, `subscriptions/sync` |
 | `SubscriptionSubmitter` | `subscriptions` | `subscriptions/submit` |
 | `WebhookReceiver` | `webhooks` | `webhook/receive` |
+| `SecretResolver` | `secrets.resolve` | `secrets/resolve` |
+| `SecretLister` | `secrets.list` | `secrets/list` |
+| `SecretSetter` | `secrets.set` | `secrets/set` |
+| `SecretUpdater` | `secrets.update` | `secrets/update` |
+| `SecretDeleter` | `secrets.delete` | `secrets/delete` |
 | `Runner` | | receives the `Emitter` after `initialized` |
 
 The features `attachments.in`, `attachments.out`, and `replies` have no method. Put them in `InitializeResult.Features`. Declare `replies` when the adapter sets `reply_to` on an inbound quoted reply and honours `SendParams.ReplyTo` on send. When `Features` is not empty, the SDK keeps only the listed features that the adapter can serve, in the listed order. When it is empty, the SDK lists every method feature the adapter implements. Without `RoomGetter`, the SDK answers `rooms/get` from the pages of `ListRooms`.
+
+A vault adapter returns `sdk.Locked(msg)` when the vault is locked, and sends `Emitter.Status` with `State: StateAuthRequired` and `Reason: ReasonLocked`. The wire error is `auth_required`. The SDK sets the `secrets/list` limit to 25 when it is not set and caps it at 100 before it calls `ListSecrets`. An adapter never writes a secret value to stdout, stderr, or its state folder.
 
 ## Log in
 

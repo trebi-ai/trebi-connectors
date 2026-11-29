@@ -49,6 +49,14 @@ const (
 	MethodTyping          = "typing"
 	MethodReactionsAdd    = "reactions/add"
 
+	// An adapter never writes a secret value to stdout, stderr, or its state
+	// folder.
+	MethodSecretsResolve = "secrets/resolve"
+	MethodSecretsList    = "secrets/list"
+	MethodSecretsSet     = "secrets/set"
+	MethodSecretsUpdate  = "secrets/update"
+	MethodSecretsDelete  = "secrets/delete"
+
 	MethodSubscriptionsOptions = "subscriptions/options"
 	MethodSubscriptionsSync    = "subscriptions/sync"
 	MethodSubscriptionsSubmit  = "subscriptions/submit"
@@ -93,6 +101,8 @@ const (
 	ReasonLoggedOut = "logged_out"
 	// ReasonMissingInput is a required input that is not set (Trebi mode).
 	ReasonMissingInput = "missing_input"
+	// ReasonLocked is a vault that the user must unlock with an existing login.
+	ReasonLocked = "locked"
 )
 
 // Login step kinds.
@@ -149,6 +159,11 @@ const (
 	FeatureReplies        = "replies"
 	FeatureSubscriptions  = "subscriptions"
 	FeatureWebhooks       = "webhooks"
+	FeatureSecretsResolve = "secrets.resolve"
+	FeatureSecretsList    = "secrets.list"
+	FeatureSecretsSet     = "secrets.set"
+	FeatureSecretsUpdate  = "secrets.update"
+	FeatureSecretsDelete  = "secrets.delete"
 )
 
 // MaxLine is the largest line on the wire (4 MiB).
@@ -501,6 +516,62 @@ type ReplayResult struct {
 	Complete bool    `json:"complete"`
 }
 
+// SecretsResolveParams asks for the values of adapter-owned refs.
+type SecretsResolveParams struct {
+	Refs []string `json:"refs"`
+}
+
+// SecretsResolveResult maps each found ref to its value. Missing lists the
+// refs with no item or field.
+type SecretsResolveResult struct {
+	Values  map[string]string `json:"values"`
+	Missing []string          `json:"missing,omitempty"`
+}
+
+// SecretQuery searches items. The SDK sets Limit to 25 when it is not set
+// and caps it at 100. Cursor is the opaque page token.
+type SecretQuery struct {
+	Query   string   `json:"query,omitempty"`   // case-insensitive substring of the item name
+	Folder  string   `json:"folder,omitempty"`  // folder or path prefix
+	Folders []string `json:"folders,omitempty"` // folders that Trebi can reach; empty means all
+	Cursor  string   `json:"cursor,omitempty"`
+	Limit   int      `json:"limit,omitempty"`
+}
+
+// SecretItem names one item. It never holds a value.
+type SecretItem struct {
+	Ref    string   `json:"ref"` // owned by the adapter, with no source prefix
+	Name   string   `json:"name"`
+	Folder string   `json:"folder,omitempty"`
+	Fields []string `json:"fields,omitempty"`
+}
+
+// SecretPage is a page of items. Total counts all matches.
+type SecretPage struct {
+	Items []SecretItem `json:"items"`
+	Total int          `json:"total"`
+	Next  string       `json:"next,omitempty"`
+}
+
+// SecretsSetParams makes an item, or one field of it.
+type SecretsSetParams struct {
+	Folder string `json:"folder,omitempty"`
+	Name   string `json:"name"`
+	Field  string `json:"field,omitempty"`
+	Value  string `json:"value"`
+}
+
+// SecretsUpdateParams changes the value of one ref.
+type SecretsUpdateParams struct {
+	Ref   string `json:"ref"`
+	Value string `json:"value"`
+}
+
+// SecretsDeleteParams removes one ref.
+type SecretsDeleteParams struct {
+	Ref string `json:"ref"`
+}
+
 // RoomQuery searches rooms. Cursor is the opaque page token.
 type RoomQuery struct {
 	Query  string `json:"query,omitempty"`
@@ -753,6 +824,11 @@ var featureTable = []featureSpec{
 	{FeatureReplies, nil, always},
 	{FeatureSubscriptions, []string{MethodSubscriptionsOptions, MethodSubscriptionsSync, MethodSubscriptionsSubmit}, hasIface[Subscriber]},
 	{FeatureWebhooks, []string{MethodWebhookReceive}, hasIface[WebhookReceiver]},
+	{FeatureSecretsResolve, []string{MethodSecretsResolve}, hasIface[SecretResolver]},
+	{FeatureSecretsList, []string{MethodSecretsList}, hasIface[SecretLister]},
+	{FeatureSecretsSet, []string{MethodSecretsSet}, hasIface[SecretSetter]},
+	{FeatureSecretsUpdate, []string{MethodSecretsUpdate}, hasIface[SecretUpdater]},
+	{FeatureSecretsDelete, []string{MethodSecretsDelete}, hasIface[SecretDeleter]},
 }
 
 // featureOf returns the channel feature a method needs, or "" for a core

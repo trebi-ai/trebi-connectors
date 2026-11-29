@@ -24,6 +24,12 @@ import (
 	"unicode/utf8"
 )
 
+// Page sizes of secrets/list.
+const (
+	defaultSecretLimit = 25
+	maxSecretLimit     = 100
+)
+
 // Adapter is the one required interface.
 type Adapter interface {
 	Initialize(ctx context.Context, in InitializeParams) (InitializeResult, error)
@@ -73,6 +79,27 @@ type (
 	}
 	Editor interface {
 		Edit(ctx context.Context, p EditParams) error
+	}
+)
+
+// Secret interfaces. A locked vault returns Locked and sends status
+// auth_required with ReasonLocked. An adapter never logs a value.
+type (
+	SecretResolver interface {
+		ResolveSecrets(ctx context.Context, p SecretsResolveParams) (SecretsResolveResult, error)
+	}
+	// SecretLister gets a Limit from 1 to 100: the SDK applies the default.
+	SecretLister interface {
+		ListSecrets(ctx context.Context, q SecretQuery) (SecretPage, error)
+	}
+	SecretSetter interface {
+		SetSecret(ctx context.Context, p SecretsSetParams) (SecretItem, error)
+	}
+	SecretUpdater interface {
+		UpdateSecret(ctx context.Context, p SecretsUpdateParams) (SecretItem, error)
+	}
+	SecretDeleter interface {
+		DeleteSecret(ctx context.Context, p SecretsDeleteParams) error
 	}
 )
 
@@ -545,6 +572,36 @@ func (s *session) call(ctx context.Context, m inMsg) (any, error) {
 		return decodeThen(m.Params, CreateThreadParams{}, func(p CreateThreadParams) (any, error) {
 			t, err := s.a.(ThreadCreator).CreateThread(ctx, p)
 			return ThreadResult{Thread: t}, err
+		})
+	case MethodSecretsResolve:
+		return decodeThen(m.Params, SecretsResolveParams{}, func(p SecretsResolveParams) (any, error) {
+			r, err := s.a.(SecretResolver).ResolveSecrets(ctx, p)
+			if r.Values == nil {
+				r.Values = map[string]string{}
+			}
+			return r, err
+		})
+	case MethodSecretsList:
+		return decodeThen(m.Params, SecretQuery{Limit: defaultSecretLimit}, func(q SecretQuery) (any, error) {
+			if q.Limit <= 0 {
+				q.Limit = defaultSecretLimit
+			}
+			q.Limit = min(q.Limit, maxSecretLimit)
+			page, err := s.a.(SecretLister).ListSecrets(ctx, q)
+			page.Items = orEmpty(page.Items)
+			return page, err
+		})
+	case MethodSecretsSet:
+		return decodeThen(m.Params, SecretsSetParams{}, func(p SecretsSetParams) (any, error) {
+			return s.a.(SecretSetter).SetSecret(ctx, p)
+		})
+	case MethodSecretsUpdate:
+		return decodeThen(m.Params, SecretsUpdateParams{}, func(p SecretsUpdateParams) (any, error) {
+			return s.a.(SecretUpdater).UpdateSecret(ctx, p)
+		})
+	case MethodSecretsDelete:
+		return decodeThen(m.Params, SecretsDeleteParams{}, func(p SecretsDeleteParams) (any, error) {
+			return Empty{}, s.a.(SecretDeleter).DeleteSecret(ctx, p)
 		})
 	case MethodTyping:
 		return decodeThen(m.Params, TypingParams{}, func(p TypingParams) (any, error) {

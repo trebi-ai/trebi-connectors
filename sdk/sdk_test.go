@@ -40,6 +40,7 @@ func TestContractFixtures(t *testing.T) {
 				t.Fatalf("envelope: %v", err)
 			}
 			if code, ok := strings.CutPrefix(name, "error."); ok {
+				code, _, _ = strings.Cut(code, ".") // error.<code>.<variant>
 				var e Error
 				if err := json.Unmarshal(m.Error, &e); err != nil {
 					t.Fatal(err)
@@ -181,6 +182,7 @@ func TestFeatureTable(t *testing.T) {
 		FeatureRoomsList, FeatureRoomsOpen, FeatureThreads, FeatureThreadsCreate, FeatureHistory,
 		FeatureReplay, FeatureTyping, FeatureSeen, FeatureReactions, FeatureEdit,
 		FeatureAttachmentsIn, FeatureAttachmentsOut, FeatureReplies, FeatureSubscriptions, FeatureWebhooks,
+		FeatureSecretsResolve, FeatureSecretsList, FeatureSecretsSet, FeatureSecretsUpdate, FeatureSecretsDelete,
 	}
 	if got := Features(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("features %v", got)
@@ -192,6 +194,8 @@ func TestFeatureTable(t *testing.T) {
 		MethodMessagesSeen: FeatureSeen, MethodReactionsAdd: FeatureReactions,
 		MethodSubscriptionsOptions: FeatureSubscriptions, MethodSubscriptionsSync: FeatureSubscriptions,
 		MethodSubscriptionsSubmit: FeatureSubscriptions, MethodWebhookReceive: FeatureWebhooks,
+		MethodSecretsResolve: FeatureSecretsResolve, MethodSecretsList: FeatureSecretsList, MethodSecretsSet: FeatureSecretsSet,
+		MethodSecretsUpdate: FeatureSecretsUpdate, MethodSecretsDelete: FeatureSecretsDelete,
 		MethodInitialize: "", MethodMessagesSend: "", MethodAuthStatus: "",
 	}
 	for m, f := range methods {
@@ -285,6 +289,17 @@ func fixtureTypes() map[string]func() any {
 		"subscriptions.sync.result":     func() any { return &SyncResult{} },
 		"subscriptions.submit.request":  func() any { return &SubmitParams{} },
 		"subscriptions.submit.result":   func() any { return &SubscriptionState{} },
+		"secrets.resolve.request":       func() any { return &SecretsResolveParams{} },
+		"secrets.resolve.result":        func() any { return &SecretsResolveResult{} },
+		"secrets.list.request":          func() any { return &SecretQuery{} },
+		"secrets.list.result":           func() any { return &SecretPage{} },
+		"secrets.set.request":           func() any { return &SecretsSetParams{} },
+		"secrets.set.result":            func() any { return &SecretItem{} },
+		"secrets.update.request":        func() any { return &SecretsUpdateParams{} },
+		"secrets.update.result":         func() any { return &SecretItem{} },
+		"secrets.delete.request":        func() any { return &SecretsDeleteParams{} },
+		"secrets.delete.result":         func() any { return &Empty{} },
+		"status.auth_required.locked":   func() any { return &Status{} },
 		"webhook.receive.request":       func() any { return &WebhookRequest{} },
 		"webhook.receive.handshake":     func() any { return &WebhookRequest{} },
 	}
