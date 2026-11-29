@@ -1,0 +1,25 @@
+schema: trebi-connector/1
+name: bitwarden
+title: Bitwarden
+description: "Use the items of your Bitwarden vault as secrets. Trebi can read, add, change, and delete them. It needs rbw on this machine."
+version: 0.1.0
+publisher: trebi
+source: github.com/trebi-ai/trebi-connectors
+license: MIT
+platforms: [darwin/arm64, darwin/amd64, linux/arm64, linux/amd64]
+install:
+  catalog: true
+  bin: bitwarden-cli
+  version_command: bitwarden-cli --version
+setup:
+  login:
+    - {id: existing, type: existing, label: Uses the login of this machine, help: "Trebi asks rbw, the Bitwarden program of this machine, to unlock the vault. Install rbw and log it in first."}
+events:
+  protocol: trebi-connector/1
+  command: bitwarden-cli serve
+  restart: always
+secrets:
+  features: [secrets.resolve, secrets.list, secrets.set, secrets.update, secrets.delete]
+  folders: true
+  fields: [password, username, notes]
+  ref: "Folder/Item#field"

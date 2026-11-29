@@ -1,0 +1,28 @@
+schema: trebi-connector/1
+name: infisical
+title: Infisical
+description: "Use the secrets of your Infisical projects. Trebi can read, add, change, and delete them. It needs the Infisical program on this machine."
+version: 0.1.0
+publisher: trebi
+source: github.com/trebi-ai/trebi-connectors
+license: MIT
+platforms: [darwin/arm64, darwin/amd64, linux/arm64, linux/amd64]
+install:
+  catalog: true
+  bin: infisical-cli
+  version_command: infisical-cli --version
+setup:
+  login:
+    - {id: existing, type: existing, label: Uses the login of this machine, help: "Trebi uses the login of the Infisical program on this machine. Install it and log in first."}
+  inputs:
+    - name: INFISICAL_DOMAIN
+      label: Infisical address
+      help: Leave it empty for Infisical Cloud (US). Set it for the EU Cloud or for a server of your own, for example https://eu.infisical.com.
+events:
+  protocol: trebi-connector/1
+  command: infisical-cli serve
+  restart: always
+secrets:
+  features: [secrets.resolve, secrets.list, secrets.set, secrets.update, secrets.delete]
+  folders: true
+  ref: "project/env/path/NAME"

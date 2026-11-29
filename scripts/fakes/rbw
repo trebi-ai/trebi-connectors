@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# A fake rbw 1.15 for the tests and for the conformance check of
+# catalog/bitwarden. It needs no vault and no network. It keeps the items in
+# the folder FAKE_RBW_DIR, and the vault starts unlocked. When the variable
+# is not set (the conformance sandbox), it uses $TREBI_STATE_DIR/.fake-rbw, and the
+# vault starts locked until rbw unlock runs. It writes argv and the env of
+# each call to calls.log, but not in the sandbox: a state file must hold no
+# absolute path.
+set -euo pipefail
+
+dir="${FAKE_RBW_DIR:-}"
+sandbox=0
+if [ -z "$dir" ]; then
+  dir="${TREBI_STATE_DIR:?set FAKE_RBW_DIR or TREBI_STATE_DIR}/.fake-rbw"
+  sandbox=1
+fi
+mkdir -p "$dir/items"
+
+put() { # id folder name username password notes
+  mkdir -p "$dir/items/$1"
+  printf '%s' "$2" >"$dir/items/$1/folder"
+  printf '%s' "$3" >"$dir/items/$1/name"
+  printf '%s' "$4" >"$dir/items/$1/username"
+  printf '%s' "$5" >"$dir/items/$1/password"
+  printf '%s' "$6" >"$dir/items/$1/notes"
+}
+
+if [ ! -e "$dir/seeded" ]; then
+  put 0a1 Development "Github Fritz" fritz hunter2-not-real "note one"
+  printf '%s' tok-not-real-1 >"$dir/items/0a1/field.token"
+  put 0a2 Development "Deploy key" deploy deploy-pass-not-real ""
+  put 0a3 Personal Wifi "" wifi-pass-not-real ""
+  put 0a4 "" "Loose item" "" loose-pass-not-real ""
+  put 0a5 Development/Infra "Db root" root db-pass-not-real ""
+  put 0a6 Personal "Github Fritz" other other-pass-not-real ""
+  [ "$sandbox" = 0 ] || touch "$dir/locked"
+  touch "$dir/seeded"
+fi
+
+if [ "$sandbox" = 0 ]; then
+  {
+    printf 'ARGV'
+    printf ' %q' "$@"
+    echo
+    env | sort
+    echo END
+  } >>"$dir/calls.log"
+fi
+
+cmd="${1:-}"
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  --version | -V)
+    echo "rbw 1.15.0"
+    exit 0
+    ;;
+esac
+
+fail() {
+  echo "rbw $cmd: $1" >&2
+  exit 1
+}
+
+locked() { [ -e "$dir/locked" ]; }
+
+# find sets "found" to the id of the entry that needle names.
+find_entry() { # needle folder
+  found=""
+  local n=0 d
+  for d in "$dir"/items/*/; do
+    [ -d "$d" ] || continue
+    local id name folder
+    id="$(basename "$d")"
+    name="$(cat "$d/name")"
+    folder="$(cat "$d/folder")"
+    if [ "$id" = "$1" ] || { [ "$name" = "$1" ] && { [ -z "${2:-}" ] || [ "$folder" = "$2" ]; }; }; then
+      found="$id"
+      n=$((n + 1))
+    fi
+  done
+  [ "$n" -ne 0 ] || fail "no entry found"
+  [ "$n" -eq 1 ] || fail "multiple entries found"
+}
+
+# run_editor writes the start of the edit file and runs the editor.
+run_editor() { # file initial-content
+  printf '%s\n' "$2" >"$1"
+  local ed="${VISUAL:-${EDITOR:-vi}}"
+  "$ed" "$1"
+}
+
+parse_edit() { # file: sets pw and notes
+  pw="$(head -n 1 "$1")"
+  notes="$(tail -n +2 "$1" | sed '/^#/d' | sed '/./,$!d')"
+}
+
+folder="" field="" needle="" fields="name"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --folder) folder="$2"; shift 2 ;;
+    --field) field="$2"; shift 2 ;;
+    --fields) fields="$2"; shift 2 ;;
+    -i | --ignorecase | --raw) shift ;;
+    --) shift; needle="${1:-}"; break ;;
+    -*) fail "unknown flag $1" ;;
+    *) needle="$1"; shift ;;
+  esac
+done
+
+case "$cmd" in
+  unlocked)
+    locked && exit 1
+    exit 0
+    ;;
+  unlock)
+    [ -z "${FAKE_RBW_UNLOCK_FAIL:-}" ] || fail "failed to unlock database"
+    rm -f "$dir/locked"
+    ;;
+  lock) touch "$dir/locked" ;;
+  sync) ;;
+  list)
+    locked && fail "pinentry"
+    for d in "$dir"/items/*/; do
+      [ -d "$d" ] || continue
+      line=""
+      for f in $(echo "$fields" | tr ',' ' '); do
+        case "$f" in
+          id) v="$(basename "$d")" ;;
+          name | folder) v="$(cat "$d/$f")" ;;
+          user) v="$(cat "$d/username")" ;;
+          *) v="" ;;
+        esac
+        line="$line${line:+	}$v"
+      done
+      printf '%s\n' "$line"
+    done
+    ;;
+  get)
+    locked && fail "pinentry"
+    find_entry "$needle" "$folder"
+    case "${field:-password}" in
+      password | username | notes) f="${field:-password}" ;;
+      *) f="field.$field" ;;
+    esac
+    [ -e "$dir/items/$found/$f" ] || fail "field not found"
+    cat "$dir/items/$found/$f"
+    echo
+    ;;
+  add)
+    locked && fail "pinentry"
+    file="$dir/edit.$$"
+    run_editor "$file" "
+# fake help"
+    parse_edit "$file"
+    rm -f "$file"
+    [ -n "$pw" ] || fail "no password"
+    put "n$RANDOM" "$folder" "$needle" "" "$pw" "$notes"
+    ;;
+  edit)
+    locked && fail "pinentry"
+    find_entry "$needle" "$folder"
+    file="$dir/edit.$$"
+    run_editor "$file" "$(cat "$dir/items/$found/password")
+
+$(cat "$dir/items/$found/notes")
+# fake help"
+    parse_edit "$file"
+    rm -f "$file"
+    printf '%s' "$pw" >"$dir/items/$found/password"
+    printf '%s' "$notes" >"$dir/items/$found/notes"
+    ;;
+  remove)
+    locked && fail "pinentry"
+    find_entry "$needle" "$folder"
+    rm -rf "$dir/items/$found"
+    ;;
+  *) fail "unknown command" ;;
+esac

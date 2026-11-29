@@ -1,6 +1,6 @@
 # connectors
 
-The source of the programs that the catalog builds and hosts. `whatsapp-cli` and `discord-cli` are channels: they send and receive messages. `github-cli`, `linear-cli`, `notion-cli`, and `microsoft-todo-cli` watch things: they have subscriptions and webhooks, and send no messages. `mailbox` is an operations program: the daemon runs its `op` commands for agents and live sources, and its `serve` reports only the health of the account. `web-cli`, `host-cli`, and `axiom-cli` watch state by poll: a feed or a page, a Linux server over SSH, and the Axiom monitors. They send `state.changed` and `state.recovered` and have no channel. `slack-cli` reads Slack: it sends events and has read-only operations, but it does not send messages. `vnc-cli` controls the screen of another computer and watches it for changes. `plane-cli` watches Plane by poll: it sends work item, comment, intake, and customer changes, and has read-only operations. Each one is a normal CLI with its own commands, plus a `serve` command that speaks `trebi-connector/1` on stdin and stdout. The Trebi daemon starts `serve` from the `events.command` of the catalog entry. The SDK in `../sdk` does the protocol work. The skill of each CLI is in its catalog entry.
+The source of the programs that the catalog builds and hosts. `whatsapp-cli` and `discord-cli` are channels: they send and receive messages. `github-cli`, `linear-cli`, `notion-cli`, and `microsoft-todo-cli` watch things: they have subscriptions and webhooks, and send no messages. `mailbox` is an operations program: the daemon runs its `op` commands for agents and live sources, and its `serve` reports only the health of the account. `web-cli`, `host-cli`, and `axiom-cli` watch state by poll: a feed or a page, a Linux server over SSH, and the Axiom monitors. They send `state.changed` and `state.recovered` and have no channel. `slack-cli` reads Slack: it sends events and has read-only operations, but it does not send messages. `vnc-cli` controls the screen of another computer and watches it for changes. `plane-cli` watches Plane by poll: it sends work item, comment, intake, and customer changes, and has read-only operations. `bitwarden-cli` and `infisical-cli` are secret sources: they have no events and no channel, and they resolve, list, set, update, and delete secrets for Trebi. Each one is a normal CLI with its own commands, plus a `serve` command that speaks `trebi-connector/1` on stdin and stdout. The Trebi daemon starts `serve` from the `events.command` of the catalog entry. The SDK in `../sdk` does the protocol work. The skill of each CLI is in its catalog entry.
 
 | CLI | Module | Catalog entry |
 |---|---|---|
@@ -17,6 +17,8 @@ The source of the programs that the catalog builds and hosts. `whatsapp-cli` and
 | `slack-cli` | `github.com/trebi-ai/trebi-connectors/connectors/slack-cli` | `catalog/slack` |
 | `vnc-cli` | `github.com/trebi-ai/trebi-connectors/connectors/vnc-cli` | `catalog/vnc` |
 | `plane-cli` | `github.com/trebi-ai/trebi-connectors/connectors/plane-cli` | `catalog/plane` |
+| `bitwarden-cli` | `github.com/trebi-ai/trebi-connectors/connectors/bitwarden-cli` | `catalog/bitwarden` |
+| `infisical-cli` | `github.com/trebi-ai/trebi-connectors/connectors/infisical-cli` | `catalog/infisical` |
 
 Each CLI has `scripts/build.sh [version] [output]`. The catalog workflow runs it on each platform. The root `go.work` builds each CLI against the SDK in the same commit.
 
@@ -58,6 +60,7 @@ BIN_DIR=~/bin connectors/install.sh discord-cli
 
 - `<cli> serve` runs the adapter. Stdout belongs to the protocol. Logs go to stderr.
 - `<cli> serve --sandbox` runs the same adapter over a fake service in the same process, with no account. `scripts/validate.sh --conformance` checks it in CI.
+- A secret source (`bitwarden-cli`, `infisical-cli`) wraps a program of this machine. Its sandbox needs the fake program of `scripts/fakes` first on PATH. In the sandbox the fake keeps its state under `TREBI_STATE_DIR`, and it starts locked (rbw) or logged out (infisical).
 - State, cache, settings, and the two modes: each program follows "Adapter folder contract" in [`../CLAUDE.md`](../CLAUDE.md#adapter-folder-contract). The README of each CLI has "Use on its own" and "Use with Trebi".
 
 ## whatsapp-cli
@@ -114,6 +117,24 @@ Warning: slack-cli uses the session of the Slack app on this computer. Slack doe
 - Operations: `search`, `get`, and `list`, as `plane-op <name>` with a JSON input on stdin. `plane-op` is a copy of `plane-cli` that `scripts/build.sh` writes next to the program, because an operation program must not also be a run command.
 - The first start saves the current state and sends no event. `plane-state.json` in the state folder keeps the cursors.
 - `serve --sandbox` runs the adapter over `internal/fakeplane`, a fake Plane API in the same process with one scripted change each second.
+
+## bitwarden-cli
+
+- Secret source for the Bitwarden vault that `rbw` has open on this machine. `rbw` must be installed and logged in. The program never runs `rbw login`.
+- Login: `existing`, "Uses the login of this machine". It uses the default `rbw` login (an exception to rule 9 in `CLAUDE.md`). `auth/begin` runs `rbw unlock`, and the prompt of `rbw` opens on this machine. A locked vault gives `auth_required` with reason `locked`. The program asks `rbw unlocked` before each call, because a locked `rbw` opens a prompt on any other command. It checks the lock every 30 s.
+- Ref: `Folder/Item#field`. The field is `password` (default), `username`, `notes`, or the name of a custom field. A ref with no match goes into `missing`.
+- `resolve` reads each value through the `rbw` agent with `rbw get`. `list` runs `rbw list` once, then filters by scope, folder, and query, and cuts the page in the program. The page token is the last ref in base64.
+- `set`, `update`: `rbw add` and `rbw edit` open an editor on a temp file. The program starts `rbw` with itself as the editor through a link named `bitwarden-editor`. The value goes through a pipe on file descriptor 3, never on argv or in the env. `rbw` can change only the password and the notes. The program runs `rbw sync` after each write. `delete` runs `rbw remove`.
+- `serve --sandbox` needs the fake `rbw` of `scripts/fakes/rbw` on PATH. `validate.sh` puts it there.
+
+## infisical-cli
+
+- Secret source for the Infisical projects that the login of this machine reaches. `infisical` must be installed and logged in. The program never runs `infisical login`.
+- Login: `existing`. `auth/begin` waits until the user logs in with `infisical login` on this machine. The optional input `INFISICAL_DOMAIN` sets the server (EU Cloud or your own). A login that ended gives `auth_required` with reason `logged_out`.
+- Ref: `project/env/path/NAME`. `_` is the root path, for example `ocral/dev/_/MAC_PASSWORD`. The project is the slug, the name, or the id. The secret has one value and no fields.
+- `resolve` groups the refs by project, env, and path, and runs one `infisical export -f json` for each folder. `list` runs `infisical secrets --recursive -o json` for each environment, and drops the values at once. A scope or folder (`project`, `project/env`, `project/env/path`) holds the folders below it. `_` holds the root only.
+- `set`, `update`: the value goes to a file of mode 0600 in a private folder under the state folder, `infisical secrets set NAME=@file` reads it, and the file is removed after the call. `delete` runs `infisical secrets delete --type shared`.
+- `serve --sandbox` needs the fake `infisical` of `scripts/fakes/infisical` on PATH. `validate.sh` puts it there.
 
 ## Connectors that watch things
 
@@ -174,6 +195,8 @@ cd connectors/github-cli && go test -race ./...
 cd connectors/mailbox && go test -race ./...
 cd connectors/slack-cli && go test -race ./...
 cd connectors/plane-cli && go test -race ./...
+cd connectors/bitwarden-cli && go test -race ./...
+cd connectors/infisical-cli && go test -race ./...
 ```
 
 ## Release

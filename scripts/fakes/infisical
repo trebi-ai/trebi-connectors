@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# A fake infisical 0.44 for the tests and for the conformance check of
+# catalog/infisical. It needs no login and no network. It keeps the secrets in
+# the folder FAKE_INFISICAL_DIR, and the login exists. When the variable is
+# not set (the conformance sandbox), it uses $TREBI_STATE_DIR/.fake-infisical, and the
+# login starts 2 s after the first call, as if the user logged in on this
+# machine. It writes argv and the env of each call to calls.log, but not in the sandbox: a state file must hold no absolute path.
+set -euo pipefail
+
+dir="${FAKE_INFISICAL_DIR:-}"
+sandbox=0
+if [ -z "$dir" ]; then
+  dir="${TREBI_STATE_DIR:?set FAKE_INFISICAL_DIR or TREBI_STATE_DIR}/.fake-infisical"
+  sandbox=1
+fi
+mkdir -p "$dir/store"
+
+# The store is store/<project id>/<env>/<path>/.secrets/<NAME>.
+put() { # project env path name value
+  mkdir -p "$dir/store/$1/$2$3/.secrets"
+  printf '%s' "$5" >"$dir/store/$1/$2$3/.secrets/$4"
+}
+
+if [ ! -e "$dir/seeded" ]; then
+  put p1 dev "" MAC_PASSWORD mac-pass-not-real
+  put p1 dev "" API_KEY api-key-not-real
+  put p1 dev /app DB_URL db-url-not-real
+  put p1 dev /app/db DB_PASS db-pass-not-real
+  put p1 prod "" API_KEY prod-key-not-real
+  put p2 dev "" TOKEN token-not-real
+  date +%s >"$dir/seeded_at"
+  touch "$dir/seeded"
+fi
+
+if [ "$sandbox" = 0 ]; then
+  {
+    printf 'ARGV'
+    printf ' %q' "$@"
+    echo
+    env | sort
+    echo END
+  } >>"$dir/calls.log"
+fi
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+jstr() { # JSON string of $1
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\t'/\\t}"
+  printf '"%s"' "$s"
+}
+
+if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-v" ]; then
+  echo "infisical version 0.44.9"
+  exit 0
+fi
+
+env_flag="dev" path="/" project="" fmt="" out="" type="" recursive=0
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env) env_flag="$2"; shift 2 ;;
+    --path) path="$2"; shift 2 ;;
+    --projectId) project="$2"; shift 2 ;;
+    -f | --format) fmt="$2"; shift 2 ;;
+    -o | --output) out="$2"; shift 2 ;;
+    --type) type="$2"; shift 2 ;;
+    --domain | --profile | --org | --tags | -t | --token) shift 2 ;;
+    --recursive) recursive=1; shift ;;
+    --silent | --json | --show-values | --plain | --expand | --include-imports) shift ;;
+    -*) fail "unknown flag $1" ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
+
+loggedout() {
+  [ -e "$dir/loggedout" ] && return 0
+  [ "$sandbox" = 1 ] && [ $(($(date +%s) - $(cat "$dir/seeded_at"))) -lt 2 ]
+}
+need_login() { ! loggedout || fail "You are not logged in. Run [infisical login] to authenticate."; }
+
+projects_json() {
+  echo '[{"id":"p1","name":"ocral","slug":"ocral","environments":[{"name":"Development","slug":"dev"},{"name":"Production","slug":"prod"}]},{"id":"p2","name":"Other","slug":"other","environments":[{"name":"Development","slug":"dev"}]}]'
+}
+
+# folder_dir sets "base" to the folder of the request, or fails.
+folder_dir() {
+  [ -n "$project" ] || fail "no project id"
+  [ "$path" = "/" ] && p="" || p="$path"
+  base="$dir/store/$project/$env_flag$p"
+  [ -d "$dir/store/$project/$env_flag" ] || fail "environment $env_flag not found"
+  [ -d "$base" ] || fail "folder $path not found"
+}
+
+# emit prints the secrets of one folder as JSON objects. It needs the
+# variables key, val, first, and withpath; rel is the path of the folder.
+emit() { # folder-dir rel
+  local f n v extra=""
+  for f in "$1"/.secrets/*; do
+    [ -f "$f" ] || continue
+    n="$(basename "$f")"
+    v="$(cat "$f")"
+    [ "$first" = 1 ] || printf ','
+    first=0
+    [ "$withpath" = 0 ] || extra=",\"secretPath\":$(jstr "${2:-/}")"
+    printf '{"%s":%s,"%s":%s,"type":"shared"%s}' "$key" "$(jstr "$n")" "$val" "$(jstr "$v")" "$extra"
+  done
+}
+
+cmd="${1:-}"
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  login)
+    [ "${1:-}" = "status" ] || fail "interactive login is not in the fake"
+    if loggedout; then
+      echo '{"authenticated":false}'
+      exit 1
+    fi
+    echo '{"authenticated":true,"user":"fake@example.com"}'
+    ;;
+  sm | projects)
+    [ "$cmd" = "projects" ] || { cmd="${1:-}"; shift; }
+    [ "$cmd" = "projects" ] || fail "unknown command"
+    need_login
+    case "${1:-}" in
+      list) projects_json ;;
+      get)
+        case "$project" in
+          p1) echo '{"id":"p1","name":"ocral","slug":"ocral","environments":[{"slug":"dev"},{"slug":"prod"}]}' ;;
+          p2) echo '{"id":"p2","name":"Other","slug":"other","environments":[{"slug":"dev"}]}' ;;
+          *) fail "project not found" ;;
+        esac
+        ;;
+      *) fail "unknown command" ;;
+    esac
+    ;;
+  export)
+    need_login
+    folder_dir
+    key=key val=value first=1 withpath=0
+    printf '['
+    emit "$base"
+    printf ']\n'
+    ;;
+  secrets)
+    need_login
+    case "${1:-}" in
+      set)
+        shift
+        [ "$type" = "shared" ] || fail "the fake sets shared secrets only"
+        folder_dir_make() { mkdir -p "$dir/store/$project/$env_flag${path%/}/.secrets"; }
+        [ -d "$dir/store/$project/$env_flag" ] || fail "environment $env_flag not found"
+        for a in "$@"; do
+          name="${a%%=*}"
+          file="${a#*=@}"
+          [ "$file" != "$a" ] || fail "the fake takes NAME=@file only"
+          [ "$sandbox" = 1 ] || echo "SETFILE $(ls -ln "$file" | cut -c1-10) $file" >>"$dir/setfile.log"
+          folder_dir_make
+          cat "$file" >"$dir/store/$project/$env_flag${path%/}/.secrets/$name"
+        done
+        echo "secrets set"
+        ;;
+      delete)
+        shift
+        [ "$type" = "shared" ] || fail "the fake deletes shared secrets only"
+        folder_dir
+        for n in "$@"; do
+          [ -f "$base/.secrets/$n" ] || fail "secret $n not found"
+          rm -f "$base/.secrets/$n"
+        done
+        echo "secrets deleted"
+        ;;
+      "")
+        folder_dir
+        key=secretKey val=secretValue first=1 withpath=1
+        printf '['
+        while IFS= read -r d; do
+          [ "$recursive" = 1 ] || [ "$d" = "$base/.secrets" ] || continue
+          rel="${d#"$dir/store/$project/$env_flag"}"
+          emit "${d%/.secrets}" "${rel%/.secrets}"
+        done < <(find "$base" -type d -name .secrets | sort)
+        printf ']\n'
+        ;;
+      *) fail "unknown command" ;;
+    esac
+    ;;
+  *) fail "unknown command" ;;
+esac

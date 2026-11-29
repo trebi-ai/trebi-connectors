@@ -15,9 +15,14 @@ use (
 	./connectors/slack-cli
 	./connectors/vnc-cli
 	./connectors/plane-cli
+	./connectors/bitwarden-cli
+	./connectors/infisical-cli
 )
 
 // The CLIs build against the SDK in this commit, also before its tag
-// exists. Keep the version equal to the newest SDK require in connectors/*/go.mod.
+// exists. Each SDK version that a connectors/*/go.mod requires has a replace
+// line. Drop the line of a version when no go.mod requires it any more.
 // go install ignores this file and reads the tag.
 replace github.com/trebi-ai/trebi-connectors/sdk v0.10.0 => ./sdk
+
+replace github.com/trebi-ai/trebi-connectors/sdk v0.11.0 => ./sdk
