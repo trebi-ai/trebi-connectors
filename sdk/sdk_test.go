@@ -274,6 +274,7 @@ func fixtureTypes() map[string]func() any {
 		"rooms.list.result":             func() any { return &RoomPage{} },
 		"rooms.get.request":             func() any { return &RoomParams{} },
 		"rooms.get.result":              func() any { return &RoomResult{} },
+		"rooms.get.result.parent":       func() any { return &RoomResult{} },
 		"rooms.open.request":            func() any { return &RoomOpenParams{} },
 		"rooms.open.result":             func() any { return &RoomResult{} },
 		"threads.list.request":          func() any { return &ThreadQuery{} },

@@ -253,7 +253,7 @@ func (t *Team) mentions(m message) bool {
 
 // room maps a channel id. The room id is "<team>/<channel>".
 func (t *Team) room(ctx context.Context, ch string) *sdk.Room {
-	r := &sdk.Room{ID: t.ID + "/" + ch, Kind: sdk.RoomChannel, Parent: t.Title}
+	r := &sdk.Room{ID: t.ID + "/" + ch, Kind: sdk.RoomChannel, Parent: t.Title, ParentID: t.ID}
 	c, ok := t.Names.Channel(ctx, ch)
 	switch {
 	case strings.HasPrefix(ch, "D") || c.IM:

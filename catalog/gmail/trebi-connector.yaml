@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: gmail
 title: Gmail
 description: "Read, answer, and sort your Gmail. Start a job when new mail comes in. Sending is off until you turn it on."
-version: 0.5.0
+version: 0.5.1
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT
@@ -237,7 +237,7 @@ actions:
       description: Send a message from this account.
       readonly: false
       default: off
-      recipient: {fields: [to, cc, bcc], kind: address}
+      recipient: {fields: [to, cc, bcc], kind: address, mime: mime_base64}
       command: [mailbox, --provider, gmail, op, send]
       stdin: json
       output: json

@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: whatsapp
 title: WhatsApp
 description: "Send and receive WhatsApp messages from your own account."
-version: 0.11.0
+version: 0.11.1
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT
@@ -32,3 +32,5 @@ events:
 channel:
   features: [rooms.list, rooms.open, history, replay, typing, seen, reactions, attachments.in, attachments.out, attachments.get, replies]
   limits: {max_text: 65536, formats: [text]}
+  speaks_as: you
+  words: {room: chat}

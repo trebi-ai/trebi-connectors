@@ -191,6 +191,8 @@ Use it in SDK tests and as an example. A connector program does not use it for `
 
 ## Versions
 
+`sdk/v0.13.0` adds `Room.ParentID`, the id of the parent of a room (for example the server of a Discord channel). It goes in the field `parent_id`.
+
 `sdk/v0.10.0` moves the reference adapter to `sdktest`: use `sdktest.NewSandbox` and `sdktest.SandboxConfig`. It adds `ErrTrebiSets` and `ErrSetInTrebi`, the two errors of Trebi mode. `AsError`, `FeatureOf`, `LoginTypes`, `TimeLayout`, `SentFile`, and `StateFile` are no longer exported.
 
 `sdk/v0.8.0` changes the login to login methods. `InitializeResult.Login` is removed. `Authenticator` gets `LoginMethods`, `BeginAuth` gets the method id in place of the step kind, and `SubmitAuth` gets `map[string]sdk.Value`. The SDK answers the new request `auth/methods`. `AuthBeginParams.Kind` is now `Method`. `StepField` gets `URL`, `Choices`, `Multiple`, and `Default`. `Status`, `AuthStatusResult`, and `AuthState` get `Accounts`. `SandboxConfig.Login` is a list of `LoginMethod`. Update the manifest `setup.login` to the object form at the same time, for example `- {id: qr, type: phone, label: Link your phone}`. It needs a `trebi` release with the same protocol.

@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: discord
 title: Discord
 description: "Talk with people in Discord servers and direct messages through your bot."
-version: 0.5.1
+version: 0.6.0
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT
@@ -36,3 +36,5 @@ events:
 channel:
   features: [rooms.list, rooms.open, threads, threads.create, threads.archive, history, replay, typing, seen, reactions, edit, attachments.in, attachments.out, attachments.get, replies]
   limits: {max_text: 2000, formats: [markdown]}
+  speaks_as: bot
+  words: {room: channel, parent: server}

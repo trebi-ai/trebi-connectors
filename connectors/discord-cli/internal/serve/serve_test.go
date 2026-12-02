@@ -401,8 +401,15 @@ func TestSandbox(t *testing.T) {
 	if err := c.Call(sdk.MethodRoomsList, sdk.RoomQuery{Limit: 10}, &rooms); err != nil || len(rooms.Rooms) != 2 || rooms.Rooms[0].Parent != "Sandbox" {
 		t.Fatalf("rooms %+v: %v", rooms, err)
 	}
+	if rooms.Rooms[0].ParentID != fakediscord.GuildID {
+		t.Fatalf("rooms/list parent_id %q", rooms.Rooms[0].ParentID)
+	}
+	var got sdk.RoomResult
+	if err := c.Call(sdk.MethodRoomsGet, sdk.RoomParams{Room: fakediscord.GeneralID}, &got); err != nil || got.Room.ParentID != fakediscord.GuildID {
+		t.Fatalf("rooms/get %+v: %v", got, err)
+	}
 	var dm sdk.RoomResult
-	if err := c.Call(sdk.MethodRoomsOpen, sdk.RoomOpenParams{User: fakediscord.AnaID}, &dm); err != nil || dm.Room.ID != fakediscord.DMID || dm.Room.Name != "Ana" {
+	if err := c.Call(sdk.MethodRoomsOpen, sdk.RoomOpenParams{User: fakediscord.AnaID}, &dm); err != nil || dm.Room.ID != fakediscord.DMID || dm.Room.Name != "Ana" || dm.Room.ParentID != "" {
 		t.Fatalf("rooms/open %+v: %v", dm, err)
 	}
 

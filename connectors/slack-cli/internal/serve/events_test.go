@@ -61,7 +61,7 @@ func TestMessage(t *testing.T) {
 	if ev.ID != "T1/C0GEN/1767225600.000100" || ev.Type != TypeMessage {
 		t.Errorf("id %q type %q", ev.ID, ev.Type)
 	}
-	if ev.Room.ID != "T1/C0GEN" || ev.Room.Name != "#general" || ev.Room.Kind != sdk.RoomChannel || ev.Room.Parent != "Acme" {
+	if ev.Room.ID != "T1/C0GEN" || ev.Room.Name != "#general" || ev.Room.Kind != sdk.RoomChannel || ev.Room.Parent != "Acme" || ev.Room.ParentID != "T1" {
 		t.Errorf("room %+v", ev.Room)
 	}
 	if ev.Sender.ID != "U0ANA" || ev.Sender.Name != "Ana" || ev.Sender.Bot || ev.Sender.Self {
@@ -97,7 +97,7 @@ func TestThreadReply(t *testing.T) {
 
 func TestDM(t *testing.T) {
 	ev := mapOne(t, `{"type":"message","channel":"D0ANA","user":"U0ANA","text":"hi","ts":"1767225600.000300"}`)[0]
-	if ev.Room.Kind != sdk.RoomDM || ev.Room.Name != "Ana" || ev.Room.ID != "T1/D0ANA" {
+	if ev.Room.Kind != sdk.RoomDM || ev.Room.Name != "Ana" || ev.Room.ID != "T1/D0ANA" || ev.Room.ParentID != "T1" {
 		t.Errorf("room %+v", ev.Room)
 	}
 }

@@ -760,6 +760,7 @@ func (a *Adapter) roomOf(ch client.Channel) sdk.Room {
 		a.mu.Lock()
 		r.Parent = a.guilds[ch.GuildID]
 		a.mu.Unlock()
+		r.ParentID = ch.GuildID
 	}
 	return r
 }
