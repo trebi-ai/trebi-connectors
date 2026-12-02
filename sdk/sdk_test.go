@@ -179,9 +179,9 @@ func TestTrebiModeErrors(t *testing.T) {
 func TestFeatureTable(t *testing.T) {
 	t.Parallel()
 	want := []string{
-		FeatureRoomsList, FeatureRoomsOpen, FeatureThreads, FeatureThreadsCreate, FeatureHistory,
+		FeatureRoomsList, FeatureRoomsOpen, FeatureThreads, FeatureThreadsCreate, FeatureThreadsArchive, FeatureHistory,
 		FeatureReplay, FeatureTyping, FeatureSeen, FeatureReactions, FeatureEdit,
-		FeatureAttachmentsIn, FeatureAttachmentsOut, FeatureReplies, FeatureSubscriptions, FeatureWebhooks,
+		FeatureAttachmentsIn, FeatureAttachmentsOut, FeatureAttachmentsGet, FeatureReplies, FeatureSubscriptions, FeatureWebhooks,
 		FeatureSecretsResolve, FeatureSecretsList, FeatureSecretsSet, FeatureSecretsUpdate, FeatureSecretsDelete,
 	}
 	if got := Features(); strings.Join(got, ",") != strings.Join(want, ",") {
@@ -192,6 +192,7 @@ func TestFeatureTable(t *testing.T) {
 		MethodRoomsList: FeatureRoomsList, MethodRoomsGet: FeatureRoomsList, MethodRoomsOpen: FeatureRoomsOpen,
 		MethodThreadsList: FeatureThreads, MethodThreadsCreate: FeatureThreadsCreate, MethodTyping: FeatureTyping,
 		MethodMessagesSeen: FeatureSeen, MethodReactionsAdd: FeatureReactions,
+		MethodThreadsArchive: FeatureThreadsArchive, MethodAttachmentsGet: FeatureAttachmentsGet,
 		MethodSubscriptionsOptions: FeatureSubscriptions, MethodSubscriptionsSync: FeatureSubscriptions,
 		MethodSubscriptionsSubmit: FeatureSubscriptions, MethodWebhookReceive: FeatureWebhooks,
 		MethodSecretsResolve: FeatureSecretsResolve, MethodSecretsList: FeatureSecretsList, MethodSecretsSet: FeatureSecretsSet,
@@ -281,6 +282,9 @@ func fixtureTypes() map[string]func() any {
 		"threads.create.result":         func() any { return &ThreadResult{} },
 		"typing.request":                func() any { return &TypingParams{} },
 		"reactions.add.request":         func() any { return &ReactionParams{} },
+		"threads.archive.request":       func() any { return &ArchiveThreadParams{} },
+		"attachments.get.request":       func() any { return &AttachmentQuery{} },
+		"attachments.get.result":        func() any { return &AttachmentResult{} },
 		"initialize.request.webhook":    func() any { return &InitializeParams{} },
 		"subscriptions.changed":         func() any { return &Empty{} },
 		"subscriptions.options.request": func() any { return &OptionQuery{} },

@@ -62,6 +62,9 @@ type (
 	ThreadCreator interface {
 		CreateThread(ctx context.Context, p CreateThreadParams) (Thread, error)
 	}
+	ThreadArchiver interface {
+		ArchiveThread(ctx context.Context, room, thread string) error
+	}
 	Replayer interface {
 		Replay(ctx context.Context, after string, limit int) ([]Event, bool, error)
 	}
@@ -79,6 +82,12 @@ type (
 	}
 	Editor interface {
 		Edit(ctx context.Context, p EditParams) error
+	}
+	// AttachmentGetter writes the file inside TREBI_STATE_DIR or
+	// TREBI_CACHE_DIR and returns it with an absolute Path. A missing
+	// message or file returns NotFound.
+	AttachmentGetter interface {
+		GetAttachment(ctx context.Context, q AttachmentQuery) (Attachment, error)
 	}
 )
 
@@ -572,6 +581,15 @@ func (s *session) call(ctx context.Context, m inMsg) (any, error) {
 		return decodeThen(m.Params, CreateThreadParams{}, func(p CreateThreadParams) (any, error) {
 			t, err := s.a.(ThreadCreator).CreateThread(ctx, p)
 			return ThreadResult{Thread: t}, err
+		})
+	case MethodThreadsArchive:
+		return decodeThen(m.Params, ArchiveThreadParams{}, func(p ArchiveThreadParams) (any, error) {
+			return Empty{}, s.a.(ThreadArchiver).ArchiveThread(ctx, p.Room, p.Thread)
+		})
+	case MethodAttachmentsGet:
+		return decodeThen(m.Params, AttachmentQuery{}, func(q AttachmentQuery) (any, error) {
+			a, err := s.a.(AttachmentGetter).GetAttachment(ctx, q)
+			return AttachmentResult{Attachment: a}, err
 		})
 	case MethodSecretsResolve:
 		return decodeThen(m.Params, SecretsResolveParams{}, func(p SecretsResolveParams) (any, error) {

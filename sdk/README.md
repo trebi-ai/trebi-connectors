@@ -41,12 +41,14 @@ Add the optional interfaces for the features you have:
 | `RoomOpener` | `rooms.open` | `rooms/open` |
 | `ThreadLister` | `threads` | `threads/list` |
 | `ThreadCreator` | `threads.create` | `threads/create` |
+| `ThreadArchiver` | `threads.archive` | `threads/archive` |
 | `Historian` | `history` | `messages/history` |
 | `Replayer` | `replay` | `events/replay` |
 | `Typer` | `typing` | `typing` |
 | `Seer` | `seen` | `messages/seen` |
 | `Reactor` | `reactions` | `reactions/add` |
 | `Editor` | `edit` | `messages/edit` |
+| `AttachmentGetter` | `attachments.get` | `attachments/get` |
 | `StatusReporter` | | `auth/status` and the first `status` |
 | `Authenticator` | `setup.login` | `auth/methods`, `auth/begin`, `auth/submit`, `auth/cancel`, `auth/logout` |
 | `Subscriber` | `subscriptions` | `subscriptions/options`, `subscriptions/sync` |
@@ -60,6 +62,8 @@ Add the optional interfaces for the features you have:
 | `Runner` | | receives the `Emitter` after `initialized` |
 
 The features `attachments.in`, `attachments.out`, and `replies` have no method. Put them in `InitializeResult.Features`. Declare `replies` when the adapter sets `reply_to` on an inbound quoted reply and honours `SendParams.ReplyTo` on send. When `Features` is not empty, the SDK keeps only the listed features that the adapter can serve, in the listed order. When it is empty, the SDK lists every method feature the adapter implements. Without `RoomGetter`, the SDK answers `rooms/get` from the pages of `ListRooms`.
+
+`GetAttachment` writes the file inside `TREBI_STATE_DIR` or `TREBI_CACHE_DIR` and returns it with an absolute `Path`. Get a fresh platform link for the download, because a link in an old event can expire. A missing message or file returns `sdk.NotFound`.
 
 A vault adapter returns `sdk.Locked(msg)` when the vault is locked, and sends `Emitter.Status` with `State: StateAuthRequired` and `Reason: ReasonLocked`. The wire error is `auth_required`. The SDK sets the `secrets/list` limit to 25 when it is not set and caps it at 100 before it calls `ListSecrets`. An adapter never writes a secret value to stdout, stderr, or its state folder.
 

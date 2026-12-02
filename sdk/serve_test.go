@@ -878,3 +878,64 @@ func TestDeriveFeatures(t *testing.T) {
 		t.Fatalf("a bare adapter keeps only the features with no method, got %v", got)
 	}
 }
+
+// fileAdapter serves threads/archive and attachments/get.
+type fileAdapter struct {
+	archived []string
+}
+
+func (a *fileAdapter) Initialize(context.Context, sdk.InitializeParams) (sdk.InitializeResult, error) {
+	return sdk.InitializeResult{Events: []sdk.EventDecl{{Type: "message"}}}, nil
+}
+
+func (a *fileAdapter) ArchiveThread(_ context.Context, room, thread string) error {
+	a.archived = append(a.archived, room+"/"+thread)
+	return nil
+}
+
+func (a *fileAdapter) GetAttachment(_ context.Context, q sdk.AttachmentQuery) (sdk.Attachment, error) {
+	if q.AttachmentID != "a1" {
+		return sdk.Attachment{}, sdk.NotFound("no such file")
+	}
+	return sdk.Attachment{ID: q.AttachmentID, Name: q.MessageID + ".pdf", Path: "/cache/" + q.Thread}, nil
+}
+
+func TestArchiveAndAttachment(t *testing.T) {
+	t.Parallel()
+	a := &fileAdapter{}
+	c := sdktest.Start(a)
+	defer c.Close() //nolint:errcheck // the test checks the calls
+	res, err := c.Initialize(sdk.InitializeParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(res.Features, ",") != "threads.archive,attachments.get" {
+		t.Fatalf("features %v", res.Features)
+	}
+	if err := c.Call(sdk.MethodThreadsArchive, sdk.ArchiveThreadParams{Room: "r", Thread: "t"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got sdk.AttachmentResult
+	q := sdk.AttachmentQuery{Room: "r", Thread: "t", MessageID: "m", AttachmentID: "a1"}
+	if err := c.Call(sdk.MethodAttachmentsGet, q, &got); err != nil || got.Attachment.Name != "m.pdf" || got.Attachment.Path != "/cache/t" {
+		t.Fatalf("attachments/get %+v: %v", got, err)
+	}
+	q.AttachmentID = "a2"
+	if err := c.Call(sdk.MethodAttachmentsGet, q, nil); sdk.CodeOf(err) != sdk.CodeNotFound {
+		t.Fatalf("missing file: %v", err)
+	}
+	if strings.Join(a.archived, ",") != "r/t" {
+		t.Fatalf("archived %v", a.archived)
+	}
+
+	plain := sdktest.Start(&flowAdapter{result: sdk.InitializeResult{Events: []sdk.EventDecl{{Type: "message"}}}})
+	defer plain.Close() //nolint:errcheck // the test checks the calls
+	if _, err := plain.Initialize(sdk.InitializeParams{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{sdk.MethodThreadsArchive, sdk.MethodAttachmentsGet} {
+		if err := plain.Call(m, map[string]string{"room": "r"}, nil); sdk.CodeOf(err) != sdk.CodeUnsupported {
+			t.Fatalf("%s without the interface: %v", m, err)
+		}
+	}
+}

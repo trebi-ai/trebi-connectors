@@ -46,8 +46,10 @@ const (
 	MethodRoomsOpen       = "rooms/open"
 	MethodThreadsList     = "threads/list"
 	MethodThreadsCreate   = "threads/create"
+	MethodThreadsArchive  = "threads/archive"
 	MethodTyping          = "typing"
 	MethodReactionsAdd    = "reactions/add"
+	MethodAttachmentsGet  = "attachments/get"
 
 	// An adapter never writes a secret value to stdout, stderr, or its state
 	// folder.
@@ -148,6 +150,7 @@ const (
 	FeatureRoomsOpen      = "rooms.open"
 	FeatureThreads        = "threads"
 	FeatureThreadsCreate  = "threads.create"
+	FeatureThreadsArchive = "threads.archive"
 	FeatureHistory        = "history"
 	FeatureReplay         = "replay"
 	FeatureTyping         = "typing"
@@ -156,6 +159,7 @@ const (
 	FeatureEdit           = "edit"
 	FeatureAttachmentsIn  = "attachments.in"
 	FeatureAttachmentsOut = "attachments.out"
+	FeatureAttachmentsGet = "attachments.get"
 	FeatureReplies        = "replies"
 	FeatureSubscriptions  = "subscriptions"
 	FeatureWebhooks       = "webhooks"
@@ -626,6 +630,12 @@ type ThreadResult struct {
 	Thread Thread `json:"thread"`
 }
 
+// ArchiveThreadParams archives a thread of a room.
+type ArchiveThreadParams struct {
+	Room   string `json:"room"`
+	Thread string `json:"thread"`
+}
+
 // TypingParams shows the typing indicator.
 type TypingParams struct {
 	Room   string `json:"room"`
@@ -643,6 +653,21 @@ type ReactionParams struct {
 	Room      string `json:"room"`
 	MessageID string `json:"message_id"`
 	Emoji     string `json:"emoji"`
+}
+
+// AttachmentQuery asks for one file of a message. Thread is set for a
+// message in a thread.
+type AttachmentQuery struct {
+	Room         string `json:"room"`
+	Thread       string `json:"thread,omitempty"`
+	MessageID    string `json:"message_id"`
+	AttachmentID string `json:"attachment_id"`
+}
+
+// AttachmentResult carries one file. Path is a local file inside
+// TREBI_STATE_DIR or TREBI_CACHE_DIR.
+type AttachmentResult struct {
+	Attachment Attachment `json:"attachment"`
 }
 
 // OptionQuery asks for the options of one dynamic field. Values is the
@@ -813,6 +838,7 @@ var featureTable = []featureSpec{
 	{FeatureRoomsOpen, []string{MethodRoomsOpen}, hasIface[RoomOpener]},
 	{FeatureThreads, []string{MethodThreadsList}, hasIface[ThreadLister]},
 	{FeatureThreadsCreate, []string{MethodThreadsCreate}, hasIface[ThreadCreator]},
+	{FeatureThreadsArchive, []string{MethodThreadsArchive}, hasIface[ThreadArchiver]},
 	{FeatureHistory, []string{MethodMessagesHistory}, hasIface[Historian]},
 	{FeatureReplay, []string{MethodEventsReplay}, hasIface[Replayer]},
 	{FeatureTyping, []string{MethodTyping}, hasIface[Typer]},
@@ -821,6 +847,7 @@ var featureTable = []featureSpec{
 	{FeatureEdit, []string{MethodMessagesEdit}, hasIface[Editor]},
 	{FeatureAttachmentsIn, nil, always},
 	{FeatureAttachmentsOut, nil, always},
+	{FeatureAttachmentsGet, []string{MethodAttachmentsGet}, hasIface[AttachmentGetter]},
 	{FeatureReplies, nil, always},
 	{FeatureSubscriptions, []string{MethodSubscriptionsOptions, MethodSubscriptionsSync, MethodSubscriptionsSubmit}, hasIface[Subscriber]},
 	{FeatureWebhooks, []string{MethodWebhookReceive}, hasIface[WebhookReceiver]},
