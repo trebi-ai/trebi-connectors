@@ -176,23 +176,30 @@ func (a *App) downloadMediaJob(ctx context.Context, job mediaJob) error {
 	if strings.TrimSpace(info.LocalPath) != "" {
 		return nil
 	}
+	_, err = a.downloadMedia(ctx, info)
+	return err
+}
+
+// downloadMedia downloads the file of info, stores its path, and returns
+// the absolute path. A message with no download data gives "".
+func (a *App) downloadMedia(ctx context.Context, info store.MediaDownloadInfo) (string, error) {
 	if strings.TrimSpace(info.MediaType) == "" || strings.TrimSpace(info.DirectPath) == "" || len(info.MediaKey) == 0 {
-		return nil
+		return "", nil
 	}
 
 	targetPath, err := a.ResolveMediaOutputPath(info, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(targetPath), 0700); err != nil {
-		return err
+		return "", err
 	}
 
 	if _, err := a.wa.DownloadMediaToFile(ctx, info.DirectPath, info.FileEncSHA256, info.FileSHA256, info.MediaKey, info.FileLength, info.MediaType, "", targetPath); err != nil {
-		return err
+		return "", err
 	}
 
-	return a.MarkMediaDownloaded(info, targetPath, time.Now().UTC())
+	return targetPath, a.MarkMediaDownloaded(info, targetPath, time.Now().UTC())
 }
 
 // MarkMediaDownloaded stores the path of a downloaded file. A path inside

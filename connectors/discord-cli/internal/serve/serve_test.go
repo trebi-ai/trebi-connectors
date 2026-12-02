@@ -146,7 +146,7 @@ func TestEvents(t *testing.T) {
 		return 200, map[string]any{"id": "555", "channel_id": "100", "content": "Ship it?"}
 	}
 	c, res := start(t, f.adapter(t))
-	if res.Account == nil || res.Account.ID != "9" || len(res.Features) != 13 || res.Limits.MaxText != 2000 {
+	if res.Account == nil || res.Account.ID != "9" || len(res.Features) != 15 || res.Limits.MaxText != 2000 {
 		t.Fatalf("initialize: %+v", res)
 	}
 	st, err := c.WaitNote(sdk.MethodStatus)
@@ -469,6 +469,88 @@ func TestSandbox(t *testing.T) {
 	} {
 		if err := c.Call(tc.method, tc.params, nil); sdk.CodeOf(err) != tc.code {
 			t.Errorf("%s %v: got %v, want %s", tc.method, tc.params, err, tc.code)
+		}
+	}
+}
+
+// TestSandboxArchiveAndAttachment archives a thread and downloads a file
+// on the fake Discord.
+func TestSandboxArchiveAndAttachment(t *testing.T) {
+	fake := fakediscord.Start()
+	t.Cleanup(fake.Close)
+	cl := client.New("any")
+	cl.BaseURL = fake.URL()
+	state, cache := t.TempDir(), t.TempDir()
+	a, err := New(cl, "1.2.3", state, WithGatewayURL(fake.GatewayURL()), WithCacheDir(cache))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sdktest.Start(a, sdk.WithStateDir(state))
+	t.Cleanup(func() { c.Close() }) //nolint:errcheck // the test checks its own errors
+	if _, err := c.Initialize(sdk.InitializeParams{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var th sdk.ThreadResult
+	if err := c.Call(sdk.MethodThreadsCreate, sdk.CreateThreadParams{Room: fakediscord.GeneralID, Title: "Done"}, &th); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(file, []byte("report body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sent sdk.SendResult
+	send := sdk.SendParams{Room: fakediscord.GeneralID, Thread: th.Thread.ID, Text: "file", Format: "markdown", Key: "k1", Attachments: []sdk.Attachment{{Path: file}}}
+	if err := c.Call(sdk.MethodMessagesSend, send, &sent); err != nil {
+		t.Fatal(err)
+	}
+	var page sdk.EventPage
+	if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: fakediscord.GeneralID, Thread: th.Thread.ID, Limit: 10}, &page); err != nil || len(page.Events) != 1 || len(page.Events[0].Attachments) != 1 {
+		t.Fatalf("history %+v: %v", page, err)
+	}
+	q := sdk.AttachmentQuery{Room: fakediscord.GeneralID, Thread: th.Thread.ID, MessageID: sent.MessageID, AttachmentID: page.Events[0].Attachments[0].ID}
+	for range 2 { // the second call finds the file in the cache
+		var got sdk.AttachmentResult
+		if err := c.Call(sdk.MethodAttachmentsGet, q, &got); err != nil {
+			t.Fatal(err)
+		}
+		body, err := os.ReadFile(got.Attachment.Path)
+		if err != nil || string(body) != "report body" || got.Attachment.Name != "report.txt" || got.Attachment.Size != 11 {
+			t.Fatalf("attachments/get %+v: %q %v", got, body, err)
+		}
+		if rel, err := filepath.Rel(cache, got.Attachment.Path); err != nil || strings.HasPrefix(rel, "..") {
+			t.Fatalf("path %s is not inside %s", got.Attachment.Path, cache)
+		}
+	}
+	for _, bad := range []sdk.AttachmentQuery{
+		{Room: q.Room, Thread: q.Thread, MessageID: q.MessageID, AttachmentID: "1"},
+		{Room: q.Room, Thread: q.Thread, MessageID: "1455000000000000099", AttachmentID: q.AttachmentID},
+		{Room: q.Room, MessageID: "../x", AttachmentID: q.AttachmentID},
+	} {
+		if err := c.Call(sdk.MethodAttachmentsGet, bad, nil); sdk.CodeOf(err) != sdk.CodeNotFound {
+			t.Errorf("attachments/get %+v: got %v, want not_found", bad, err)
+		}
+	}
+
+	if err := c.Call(sdk.MethodThreadsArchive, sdk.ArchiveThreadParams{Room: fakediscord.GeneralID, Thread: th.Thread.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var ch client.Channel
+	if err := cl.DoJSON(t.Context(), "GET", "/channels/"+th.Thread.ID, nil, &ch); err != nil || ch.ThreadMetadata == nil || !ch.ThreadMetadata.Archived {
+		t.Fatalf("thread after archive %+v: %v", ch, err)
+	}
+	if err := c.Call(sdk.MethodThreadsArchive, sdk.ArchiveThreadParams{Room: fakediscord.GeneralID, Thread: "1455000000000000099"}, nil); sdk.CodeOf(err) != sdk.CodeNotFound {
+		t.Fatalf("archive unknown thread: %v", err)
+	}
+}
+
+func TestSafeName(t *testing.T) {
+	for in, want := range map[string]string{
+		"report.pdf": "report.pdf", "../../etc/passwd": "passwd", `..\x.txt`: "x.txt",
+		"..": "file", "": "file", "/": "file", "a\x00b": "a_b",
+	} {
+		if got := safeName(in); got != want {
+			t.Errorf("safeName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

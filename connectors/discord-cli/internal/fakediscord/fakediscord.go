@@ -1,7 +1,8 @@
 // Package fakediscord is an in-process Discord for `serve --sandbox` and
 // tests: a REST API and a gateway on local httptest servers, with one
 // fixed guild, two text channels, a thread, and a DM. It accepts any bot
-// token and keeps everything in memory.
+// token and keeps everything in memory, also the uploaded files, which it
+// serves as its CDN.
 package fakediscord
 
 import (
@@ -11,6 +12,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,6 +56,7 @@ type Server struct {
 	channels map[string]*client.Channel
 	order    []string // channel ids in creation order
 	messages map[string][]client.Message
+	files    map[string][]byte // attachment id → body
 	conns    map[*websocket.Conn]*sync.Mutex
 	gwSeq    int
 	pending  []map[string]any // dispatches while no gateway is connected
@@ -68,6 +71,7 @@ func Start() *Server {
 		},
 		channels: map[string]*client.Channel{},
 		messages: map[string][]client.Message{},
+		files:    map[string][]byte{},
 		conns:    map[*websocket.Conn]*sync.Mutex{},
 	}
 	s.add(&client.Channel{ID: GeneralID, Type: typeText, GuildID: GuildID, Name: "general"})
@@ -83,6 +87,9 @@ func Start() *Server {
 		"GET /guilds/{guild}/channels":                                     s.guildChannels,
 		"GET /guilds/{guild}/threads/active":                               s.activeThreads,
 		"GET /channels/{channel}":                                          s.channel,
+		"PATCH /channels/{channel}":                                        s.patchChannel,
+		"GET /channels/{channel}/messages/{message}":                       s.getMessage,
+		"GET /attachments/{id}/{name}":                                     s.file,
 		"GET /channels/{channel}/messages":                                 s.history,
 		"POST /channels/{channel}/messages":                                s.post,
 		"PATCH /channels/{channel}/messages/{message}":                     s.edit,
@@ -150,16 +157,44 @@ func (s *Server) activeThreads(w http.ResponseWriter, r *http.Request) {
 		unknown(w, "Unknown Guild")
 		return
 	}
-	threads := s.list(func(ch *client.Channel) bool { return ch.Type == typePublicThread })
+	threads := s.list(func(ch *client.Channel) bool { return ch.Type == typePublicThread && !archived(ch) })
 	reply(w, http.StatusOK, client.ActiveThreadsResponse{Threads: threads})
 }
 
 func (s *Server) archived(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.find(r.PathValue("channel")); !ok {
+	parent := r.PathValue("channel")
+	if _, ok := s.find(parent); !ok {
 		unknown(w, "Unknown Channel")
 		return
 	}
-	reply(w, http.StatusOK, client.ArchivedThreadsResponse{Threads: []client.Channel{}})
+	threads := s.list(func(ch *client.Channel) bool { return ch.ParentID == parent && archived(ch) })
+	reply(w, http.StatusOK, client.ArchivedThreadsResponse{Threads: threads})
+}
+
+func archived(ch *client.Channel) bool { return ch.ThreadMetadata != nil && ch.ThreadMetadata.Archived }
+
+// patchChannel archives or opens a thread.
+func (s *Server) patchChannel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Archived *bool `json:"archived"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Archived == nil {
+		invalid(w, "archived is missing")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch, ok := s.channels[r.PathValue("channel")]
+	if !ok {
+		unknown(w, "Unknown Channel")
+		return
+	}
+	if ch.Type != typePublicThread {
+		invalid(w, "archived: only a thread can be archived")
+		return
+	}
+	ch.ThreadMetadata = &client.ThreadMetadata{Archived: *body.Archived, ArchiveTimestamp: time.Now().UTC()}
+	reply(w, http.StatusOK, *ch)
 }
 
 // list copies the channels that match, in creation order.
@@ -251,6 +286,33 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, orEmpty(out))
 }
 
+func (s *Server) getMessage(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	m, ok := s.message(r.PathValue("channel"), r.PathValue("message"))
+	var out client.Message
+	if ok {
+		out = *m
+	}
+	s.mu.Unlock()
+	if !ok {
+		unknown(w, "Unknown Message")
+		return
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// file serves an uploaded file, like the Discord CDN.
+func (s *Server) file(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	data, ok := s.files[r.PathValue("id")]
+	s.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Write(data) //nolint:errcheck // the client went away
+}
+
 // post creates a message from JSON or from a multipart upload and sends
 // MESSAGE_CREATE on the gateway.
 func (s *Server) post(w http.ResponseWriter, r *http.Request) {
@@ -323,10 +385,11 @@ func (s *Server) readParts(mr *multipart.Reader, body any) ([]client.Attachment,
 		}
 		s.mu.Lock()
 		aid := s.nextID()
+		s.files[aid] = data
 		s.mu.Unlock()
 		atts = append(atts, client.Attachment{
 			ID: aid, Filename: p.FileName(), Size: len(data),
-			URL: "https://cdn.discordapp.example/attachments/" + aid + "/" + p.FileName(),
+			URL: s.rest.URL + "/attachments/" + aid + "/" + url.PathEscape(p.FileName()),
 		})
 	}
 }

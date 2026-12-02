@@ -9,12 +9,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -45,7 +48,7 @@ var (
 	AdapterFeatures = []string{
 		sdk.FeatureRoomsList, sdk.FeatureRoomsOpen, sdk.FeatureHistory, sdk.FeatureReplay,
 		sdk.FeatureTyping, sdk.FeatureSeen, sdk.FeatureReactions,
-		sdk.FeatureAttachmentsIn, sdk.FeatureAttachmentsOut, sdk.FeatureReplies,
+		sdk.FeatureAttachmentsIn, sdk.FeatureAttachmentsOut, sdk.FeatureAttachmentsGet, sdk.FeatureReplies,
 	}
 	AdapterLimits = sdk.Limits{MaxText: 65536, Formats: []string{sdk.FormatText}}
 )
@@ -440,6 +443,44 @@ func (d *Adapter) download(ctx context.Context, pm wa.ParsedMessage) sdk.Attachm
 		}
 	}
 	return at
+}
+
+// GetAttachment returns the file of a stored message. It downloads the
+// file when it is not on disk. The attachment id is the message id.
+func (d *Adapter) GetAttachment(ctx context.Context, q sdk.AttachmentQuery) (sdk.Attachment, error) {
+	if q.AttachmentID != q.MessageID {
+		return sdk.Attachment{}, sdk.NotFound("message " + q.MessageID + " has no file " + q.AttachmentID)
+	}
+	info, err := d.app.db.GetMediaDownloadInfo(q.Room, q.MessageID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sdk.Attachment{}, sdk.NotFound("no message " + q.MessageID + " in " + q.Room)
+	}
+	if err != nil {
+		return sdk.Attachment{}, err
+	}
+	if info.MediaType == "" {
+		return sdk.Attachment{}, sdk.NotFound("message " + q.MessageID + " has no file")
+	}
+	at := sdk.Attachment{ID: info.MsgID, Name: info.Filename, Mime: info.MimeType, Size: int64(info.FileLength)}
+	at.Path = d.app.MediaPath(info.LocalPath)
+	if _, err := os.Stat(at.Path); at.Path == "" || err != nil {
+		if info.FileLength > maxDownload {
+			return sdk.Attachment{}, sdk.Permanent("the file is larger than 100 MiB")
+		}
+		at.Path, err = d.app.downloadMedia(ctx, info)
+		switch {
+		case errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404), errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410):
+			return sdk.Attachment{}, sdk.NotFound("WhatsApp no longer has this file")
+		case err != nil:
+			return sdk.Attachment{}, wrapWA(err)
+		case at.Path == "":
+			return sdk.Attachment{}, sdk.NotFound("WhatsApp gives no download for this file")
+		}
+	}
+	if at.Name == "" {
+		at.Name = filepath.Base(at.Path)
+	}
+	return at, nil
 }
 
 // room is the room of a stored live message. The name comes from the cache

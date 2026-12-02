@@ -116,6 +116,28 @@ func TestSandbox(t *testing.T) {
 		t.Fatalf("attachment: %q %v", b, err)
 	}
 
+	// attachments/get downloads the file again when it is gone.
+	if err := os.Remove(ev.Attachments[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	var got sdk.AttachmentResult
+	q := sdk.AttachmentQuery{Room: room, MessageID: fileSent.MessageID, AttachmentID: ev.Attachments[0].ID}
+	if err := c.Call(sdk.MethodAttachmentsGet, q, &got); err != nil || got.Attachment.Name != "note.txt" || !strings.HasPrefix(got.Attachment.Path, dir+string(filepath.Separator)) {
+		t.Fatalf("attachments/get: %+v %v", got, err)
+	}
+	if b, err := os.ReadFile(got.Attachment.Path); err != nil || string(b) != "a file" {
+		t.Fatalf("attachments/get file: %q %v", b, err)
+	}
+	for _, bad := range []sdk.AttachmentQuery{
+		{Room: room, MessageID: fileSent.MessageID, AttachmentID: "other"},
+		{Room: room, MessageID: "unknown", AttachmentID: "unknown"},
+		{Room: room, MessageID: sent.MessageID, AttachmentID: sent.MessageID},
+	} {
+		if err := c.Call(sdk.MethodAttachmentsGet, bad, nil); sdk.CodeOf(err) != sdk.CodeNotFound {
+			t.Errorf("attachments/get %+v: got %v, want not_found", bad, err)
+		}
+	}
+
 	for _, call := range []struct {
 		method string
 		params any

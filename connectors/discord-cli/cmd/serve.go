@@ -8,6 +8,7 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/client"
+	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/config"
 	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/fakediscord"
 	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/serve"
 	"github.com/trebi-ai/trebi-connectors/sdk"
@@ -31,7 +32,7 @@ func ServeCommand(version string) *cli.Command {
 			defer stop()
 			t, _ := sdk.FromEnv()
 			s := settingsFromCtx(c)
-			var opts []serve.Option
+			opts := []serve.Option{serve.WithCacheDir(config.CacheDir())}
 			var cl *client.Client
 			switch {
 			case c.Bool("sandbox"):

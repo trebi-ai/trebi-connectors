@@ -5,6 +5,7 @@ package config
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -79,6 +80,16 @@ func Resolve(flagToken string) (Settings, error) {
 func Dir() string {
 	home, _ := os.UserHomeDir() //nolint:errcheck // an empty home gives a relative path
 	return filepath.Join(home, ".cli-tools", "discord-cli")
+}
+
+// CacheDir is the folder for files that the program can get again. In
+// Trebi mode it is TREBI_CACHE_DIR, or else "cache" in the state folder.
+// Standalone, it is ~/.cli-tools/discord-cli/cache.
+func CacheDir() string {
+	if t, ok := sdk.FromEnv(); ok {
+		return cmp.Or(t.CacheDir, filepath.Join(t.StateDir, "cache"))
+	}
+	return filepath.Join(Dir(), "cache")
 }
 
 // Path returns the absolute path to the config file.

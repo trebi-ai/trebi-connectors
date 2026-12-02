@@ -100,7 +100,7 @@ func live(id string, chat, sender types.JID, ts time.Time, msg *waE2E.Message) *
 func TestAdapterEvents(t *testing.T) {
 	f := fakewa.New()
 	c, res := startAdapter(t, f)
-	if res.Account == nil || res.Account.ID != "5511000000000@s.whatsapp.net" || len(res.Features) != 10 {
+	if res.Account == nil || res.Account.ID != "5511000000000@s.whatsapp.net" || len(res.Features) != 11 {
 		t.Fatalf("initialize: %+v", res)
 	}
 	waitStatus(t, c, sdk.StateConnected)

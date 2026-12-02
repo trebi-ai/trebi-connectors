@@ -34,5 +34,5 @@ events:
     - {type: message, description: A new message in a room, schema: schemas/message.json}
     - {type: reaction, description: A reaction on a message, schema: schemas/reaction.json}
 channel:
-  features: [rooms.list, rooms.open, threads, threads.create, history, replay, typing, seen, reactions, edit, attachments.in, attachments.out, replies]
+  features: [rooms.list, rooms.open, threads, threads.create, threads.archive, history, replay, typing, seen, reactions, edit, attachments.in, attachments.out, attachments.get, replies]
   limits: {max_text: 2000, formats: [markdown]}

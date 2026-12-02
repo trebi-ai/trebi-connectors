@@ -44,7 +44,8 @@ const SeenEmoji = "👀"
 // dmFile keeps the DM rooms: a bot cannot list its DMs through REST.
 const dmFile = "discord-dms.json"
 
-// maxAttachment bounds one outbound file (the Discord limit without boost).
+// maxAttachment bounds one file that the adapter reads or downloads (the
+// Discord limit without boost).
 const maxAttachment = 25 << 20
 
 // Events, Features, and Limits are what the adapter and its sandbox declare.
@@ -52,9 +53,9 @@ var (
 	Events   = []sdk.EventDecl{{Type: "message"}, {Type: "reaction"}}
 	Features = []string{
 		sdk.FeatureRoomsList, sdk.FeatureRoomsOpen, sdk.FeatureThreads, sdk.FeatureThreadsCreate,
-		sdk.FeatureHistory, sdk.FeatureReplay, sdk.FeatureTyping, sdk.FeatureSeen,
+		sdk.FeatureThreadsArchive, sdk.FeatureHistory, sdk.FeatureReplay, sdk.FeatureTyping, sdk.FeatureSeen,
 		sdk.FeatureReactions, sdk.FeatureEdit, sdk.FeatureAttachmentsIn, sdk.FeatureAttachmentsOut,
-		sdk.FeatureReplies,
+		sdk.FeatureAttachmentsGet, sdk.FeatureReplies,
 	}
 	Limits = sdk.Limits{MaxText: 2000, Formats: []string{sdk.FormatMarkdown}}
 )
@@ -64,6 +65,7 @@ type Adapter struct {
 	rest     *client.Client
 	version  string
 	stateDir string
+	cacheDir string // attachments/get writes the files here
 	dialURL  string // gateway URL override for tests
 	fetch    *http.Client
 
@@ -78,20 +80,22 @@ type Adapter struct {
 }
 
 var (
-	_ sdk.Runner         = (*Adapter)(nil)
-	_ sdk.StatusReporter = (*Adapter)(nil)
-	_ sdk.Sender         = (*Adapter)(nil)
-	_ sdk.RoomLister     = (*Adapter)(nil)
-	_ sdk.RoomGetter     = (*Adapter)(nil)
-	_ sdk.RoomOpener     = (*Adapter)(nil)
-	_ sdk.ThreadLister   = (*Adapter)(nil)
-	_ sdk.ThreadCreator  = (*Adapter)(nil)
-	_ sdk.Historian      = (*Adapter)(nil)
-	_ sdk.Replayer       = (*Adapter)(nil)
-	_ sdk.Typer          = (*Adapter)(nil)
-	_ sdk.Seer           = (*Adapter)(nil)
-	_ sdk.Reactor        = (*Adapter)(nil)
-	_ sdk.Editor         = (*Adapter)(nil)
+	_ sdk.Runner           = (*Adapter)(nil)
+	_ sdk.StatusReporter   = (*Adapter)(nil)
+	_ sdk.Sender           = (*Adapter)(nil)
+	_ sdk.RoomLister       = (*Adapter)(nil)
+	_ sdk.RoomGetter       = (*Adapter)(nil)
+	_ sdk.RoomOpener       = (*Adapter)(nil)
+	_ sdk.ThreadLister     = (*Adapter)(nil)
+	_ sdk.ThreadCreator    = (*Adapter)(nil)
+	_ sdk.ThreadArchiver   = (*Adapter)(nil)
+	_ sdk.Historian        = (*Adapter)(nil)
+	_ sdk.Replayer         = (*Adapter)(nil)
+	_ sdk.Typer            = (*Adapter)(nil)
+	_ sdk.Seer             = (*Adapter)(nil)
+	_ sdk.Reactor          = (*Adapter)(nil)
+	_ sdk.Editor           = (*Adapter)(nil)
+	_ sdk.AttachmentGetter = (*Adapter)(nil)
 )
 
 // Option changes the adapter.
@@ -99,6 +103,9 @@ type Option func(*Adapter)
 
 // WithGatewayURL replaces the Discord gateway URL (the sandbox fake).
 func WithGatewayURL(u string) Option { return func(a *Adapter) { a.dialURL = u } }
+
+// WithCacheDir sets the folder for the files of attachments/get.
+func WithCacheDir(dir string) Option { return func(a *Adapter) { a.cacheDir = dir } }
 
 // New builds the adapter. stateDir keeps the DM rooms; empty keeps them in
 // memory. The client gets NoRetry, so a 429 goes to the daemon. A client
@@ -488,6 +495,108 @@ func (a *Adapter) CreateThread(ctx context.Context, p sdk.CreateThreadParams) (s
 	}
 	a.cache(th)
 	return threadOf(th), nil
+}
+
+// ArchiveThread archives a thread. A message in the thread opens it again.
+func (a *Adapter) ArchiveThread(ctx context.Context, _, thread string) error {
+	if thread == "" {
+		return sdk.Invalid("thread is required")
+	}
+	var th client.Channel
+	if err := a.rest.DoJSON(ctx, "PATCH", "/channels/"+thread, map[string]any{"archived": true}, &th); err != nil {
+		return a.wrap(err)
+	}
+	a.cache(th)
+	return nil
+}
+
+// GetAttachment downloads one file of a message to
+// <cache>/attachments/<message>/<attachment>/<name>. It reads the message
+// first, because the CDN link of an old event expires.
+func (a *Adapter) GetAttachment(ctx context.Context, q sdk.AttachmentQuery) (sdk.Attachment, error) {
+	if _, err := strconv.ParseUint(q.MessageID, 10, 64); err != nil {
+		return sdk.Attachment{}, sdk.NotFound("no message " + q.MessageID)
+	}
+	if a.cacheDir == "" {
+		return sdk.Attachment{}, sdk.Permanent("the adapter has no cache folder")
+	}
+	var m client.Message
+	path := "/channels/" + cmp.Or(q.Thread, a.channelOf(q.MessageID, q.Room)) + "/messages/" + q.MessageID
+	if err := a.rest.DoJSON(ctx, "GET", path, nil, &m); err != nil {
+		return sdk.Attachment{}, a.wrap(err)
+	}
+	i := slices.IndexFunc(m.Attachments, func(at client.Attachment) bool { return at.ID == q.AttachmentID })
+	if i < 0 {
+		return sdk.Attachment{}, sdk.NotFound("message " + q.MessageID + " has no file " + q.AttachmentID)
+	}
+	at := m.Attachments[i]
+	if at.Size > maxAttachment {
+		return sdk.Attachment{}, sdk.Permanent("the file is larger than 25 MiB")
+	}
+	out := sdk.Attachment{ID: at.ID, Name: at.Filename, Mime: at.ContentType, Size: int64(at.Size)}
+	out.Path = filepath.Join(a.cacheDir, "attachments", q.MessageID, safeName(at.ID), safeName(at.Filename))
+	if fi, err := os.Stat(out.Path); err == nil && fi.Size() == out.Size {
+		return out, nil
+	}
+	n, err := a.download(ctx, at.URL, out.Path)
+	if err != nil {
+		return sdk.Attachment{}, err
+	}
+	out.Size = n
+	return out, nil
+}
+
+// download writes the body of link to path through a temp file.
+func (a *Adapter) download(ctx context.Context, link, path string) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return 0, sdk.Permanent("attachment: " + err.Error())
+	}
+	resp, err := a.fetch.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode >= 500:
+		return 0, sdk.Transient("attachment: " + resp.Status)
+	case resp.StatusCode >= 300:
+		return 0, sdk.Permanent("attachment: " + resp.Status)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".part-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after the rename
+	n, err := io.Copy(tmp, io.LimitReader(resp.Body, maxAttachment+1))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return 0, err
+	}
+	if n > maxAttachment {
+		return 0, sdk.Permanent("the file is larger than 25 MiB")
+	}
+	return n, os.Rename(tmp.Name(), path)
+}
+
+// safeName keeps a name from the platform inside its folder.
+func safeName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return '_'
+		}
+		return r
+	}, name)
+	if name == "." || name == ".." || name == "/" {
+		return "file"
+	}
+	return name
 }
 
 // Typing shows the typing indicator for about ten seconds.
