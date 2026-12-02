@@ -15,6 +15,14 @@ import (
 	"github.com/trebi-ai/trebi-connectors/sdk"
 )
 
+// reaction is one emoji on a message in the data of a message event. Me is
+// true when the bot reacted too.
+type reaction struct {
+	Emoji string `json:"emoji"`
+	Count int    `json:"count"`
+	Me    bool   `json:"me,omitempty"`
+}
+
 // Intents: guilds, guild messages, guild reactions, DMs, DM reactions, and
 // message content. Message content is a privileged intent.
 const Intents = 1<<0 | 1<<9 | 1<<10 | 1<<12 | 1<<13 | 1<<15
@@ -204,6 +212,13 @@ func (a *Adapter) messageEvent(ctx context.Context, m client.Message, raw json.R
 	}
 	if m.EditedTimestamp != nil {
 		data["edited_at"] = sdk.FormatTime(*m.EditedTimestamp)
+	}
+	if len(m.Reactions) > 0 {
+		rs := make([]reaction, len(m.Reactions))
+		for i, r := range m.Reactions {
+			rs[i] = reaction{Emoji: r.Emoji.Name, Count: r.Count, Me: r.Me}
+		}
+		data["reactions"] = rs
 	}
 	if len(data) > 0 {
 		ev.Data, _ = json.Marshal(data) //nolint:errcheck // strings and plain structs always encode

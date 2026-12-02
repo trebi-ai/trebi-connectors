@@ -453,6 +453,9 @@ func TestSandbox(t *testing.T) {
 	if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: fakediscord.GeneralID, Limit: 10}, &page); err != nil || len(page.Events) != 1 || page.Events[0].Text != "edited" {
 		t.Fatalf("history %+v: %v", page, err)
 	}
+	if !strings.Contains(string(page.Events[0].Data), `{"emoji":"👍","count":1,"me":true}`) {
+		t.Errorf("history data %s: want the reaction", page.Events[0].Data)
+	}
 	var replay sdk.ReplayResult
 	if err := c.Call(sdk.MethodEventsReplay, sdk.ReplayParams{After: sent.MessageID}, &replay); err != nil || !replay.Complete || len(replay.Events) != 2 {
 		t.Fatalf("replay %+v: %v", replay, err)

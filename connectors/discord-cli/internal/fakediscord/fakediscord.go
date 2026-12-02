@@ -431,10 +431,10 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	channel, msg := r.PathValue("channel"), r.PathValue("message")
 	s.mu.Lock()
 	ch, okc := s.channels[channel]
-	_, okm := s.message(channel, msg)
+	m, okm := s.message(channel, msg)
 	bot := s.users[BotID]
-	s.mu.Unlock()
 	if !okc || !okm {
+		s.mu.Unlock()
 		unknown(w, "Unknown Message")
 		return
 	}
@@ -442,6 +442,8 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	if name, id, ok := strings.Cut(emoji.Name, ":"); ok {
 		emoji = client.Emoji{Name: name, ID: id}
 	}
+	m.Reactions = append(m.Reactions, client.Reaction{Count: 1, Me: true, Emoji: emoji})
+	s.mu.Unlock()
 	s.dispatch("MESSAGE_REACTION_ADD", map[string]any{
 		"user_id": bot.ID, "channel_id": channel, "message_id": msg, "guild_id": ch.GuildID,
 		"emoji": emoji, "member": map[string]any{"user": bot},
