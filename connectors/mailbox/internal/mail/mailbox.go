@@ -502,10 +502,18 @@ type SendResult struct {
 }
 
 // Send sends the message over SMTP. With a Sent folder, it also saves a
-// copy there.
+// copy there. With mime_base64, the To, Cc, and Bcc fields name the
+// allowed recipients, and the headers of the message must stay inside them.
 func (m *Mailbox) Send(ctx context.Context, d Compose) (SendResult, error) {
+	to, cc, bcc := d.To, d.Cc, d.Bcc
+	if d.MIMEBase64 != "" {
+		d.To, d.Cc, d.Bcc = nil, nil, nil
+	}
 	out, err := d.Build(m.cfg.Address, m.now())
 	if err != nil {
+		return SendResult{}, err
+	}
+	if err := CheckDeclared(out.Recipients, to, cc, bcc); err != nil {
 		return SendResult{}, err
 	}
 	return m.sendBuilt(ctx, out)
@@ -560,20 +568,33 @@ func (s *session) draft(id string) (MessageRef, []byte, error) {
 	return ref, raw, nil
 }
 
+// SendDraftInput is the input of send_draft. To, Cc, and Bcc name the
+// allowed recipients of the draft.
+type SendDraftInput struct {
+	ID  string   `json:"id"`
+	To  []string `json:"to,omitempty"`
+	Cc  []string `json:"cc,omitempty"`
+	Bcc []string `json:"bcc,omitempty"`
+}
+
 // SendDraft sends a saved draft without its Bcc header, and then deletes
-// the draft.
-func (m *Mailbox) SendDraft(ctx context.Context, id string) (SendResult, error) {
+// the draft. It refuses a draft that goes to an address that the input does
+// not name.
+func (m *Mailbox) SendDraft(ctx context.Context, in SendDraftInput) (SendResult, error) {
 	s, err := m.open(ctx)
 	if err != nil {
 		return SendResult{}, err
 	}
 	defer s.close()
-	ref, raw, err := s.draft(id)
+	ref, raw, err := s.draft(in.ID)
 	if err != nil {
 		return SendResult{}, err
 	}
 	out, err := finish(raw, m.cfg.Address, m.now())
 	if err != nil {
+		return SendResult{}, err
+	}
+	if err := CheckDeclared(out.Recipients, in.To, in.Cc, in.Bcc); err != nil {
 		return SendResult{}, err
 	}
 	res, err := m.sendBuilt(ctx, out)

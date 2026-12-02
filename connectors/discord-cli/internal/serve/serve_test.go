@@ -557,3 +557,193 @@ func TestSafeName(t *testing.T) {
 		}
 	}
 }
+
+// beforeThreadCreate runs hook once before the first thread create
+// request, to model a send that makes the thread first.
+type beforeThreadCreate struct {
+	hook func()
+	once sync.Once
+}
+
+func (b *beforeThreadCreate) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/threads") {
+		b.once.Do(b.hook)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func sandbox(t *testing.T, rt http.RoundTripper) (*sdktest.Conn, *client.Client) {
+	t.Helper()
+	fake := fakediscord.Start()
+	t.Cleanup(fake.Close)
+	cl := client.New("any")
+	cl.BaseURL = fake.URL()
+	if rt != nil {
+		cl.HTTPClient = &http.Client{Transport: rt}
+	}
+	state := t.TempDir()
+	a, err := New(cl, "1.2.3", state, WithGatewayURL(fake.GatewayURL()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sdktest.Start(a, sdk.WithStateDir(state))
+	t.Cleanup(func() { c.Close() }) //nolint:errcheck // the test checks its own errors
+	if _, err := c.Initialize(sdk.InitializeParams{}); err != nil {
+		t.Fatal(err)
+	}
+	return c, cl
+}
+
+func sendText(t *testing.T, c *sdktest.Conn, p sdk.SendParams) (sdk.SendResult, error) {
+	t.Helper()
+	p.Format, p.Key = "markdown", "k-"+p.Text
+	var res sdk.SendResult
+	err := c.Call(sdk.MethodMessagesSend, p, &res)
+	return res, err
+}
+
+func threadCount(t *testing.T, c *sdktest.Conn) int {
+	t.Helper()
+	var threads sdk.ThreadPage
+	if err := c.Call(sdk.MethodThreadsList, sdk.ThreadQuery{Room: fakediscord.GeneralID, Limit: 10}, &threads); err != nil {
+		t.Fatal(err)
+	}
+	return len(threads.Threads)
+}
+
+func threadTexts(t *testing.T, c *sdktest.Conn, thread string) []string {
+	t.Helper()
+	var page sdk.EventPage
+	if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: fakediscord.GeneralID, Thread: thread, Limit: 10}, &page); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, ev := range page.Events {
+		out = append(out, ev.Text)
+	}
+	return out
+}
+
+func TestSendStartsMissingThread(t *testing.T) {
+	c, cl := sandbox(t, nil)
+	starter, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Text: "Plan the launch\nMore detail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := threadCount(t, c)
+	sent, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Thread: starter.MessageID, Text: "first"})
+	if err != nil || sent.Thread != starter.MessageID {
+		t.Fatalf("send %+v: %v", sent, err)
+	}
+	if n := threadCount(t, c); n != before+1 {
+		t.Fatalf("threads: %d, want %d", n, before+1)
+	}
+	var ch client.Channel
+	if err := cl.DoJSON(t.Context(), "GET", "/channels/"+starter.MessageID, nil, &ch); err != nil || ch.Name != "Plan the launch" {
+		t.Fatalf("thread %+v: %v", ch, err)
+	}
+	if got := threadTexts(t, c, starter.MessageID); len(got) != 1 || got[0] != "first" {
+		t.Fatalf("thread messages %q", got)
+	}
+
+	// The thread exists now: one post, no create.
+	if _, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Thread: starter.MessageID, Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := threadCount(t, c); n != before+1 {
+		t.Fatalf("threads: %d, want %d", n, before+1)
+	}
+	if got := threadTexts(t, c, starter.MessageID); len(got) != 2 {
+		t.Fatalf("thread messages %q", got)
+	}
+}
+
+func TestSendUnknownThread(t *testing.T) {
+	c, _ := sandbox(t, nil)
+	before := threadCount(t, c)
+	_, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Thread: "1455000000000000099", Text: "x"})
+	if sdk.CodeOf(err) != sdk.CodeNotFound || !strings.Contains(err.Error(), "This thread does not exist in the room") {
+		t.Fatalf("got %v", err)
+	}
+	if n := threadCount(t, c); n != before {
+		t.Fatalf("threads: %d, want %d", n, before)
+	}
+}
+
+func TestSendThreadEqualsRoom(t *testing.T) {
+	c, _ := sandbox(t, nil)
+	_, err := sendText(t, c, sdk.SendParams{Room: "1", Thread: "1", Text: "x"})
+	if sdk.CodeOf(err) != sdk.CodeNotFound || !strings.Contains(err.Error(), "10003") {
+		t.Fatalf("got %v, want the Discord 404", err)
+	}
+}
+
+func TestSendThreadMadeByAnotherSend(t *testing.T) {
+	var cl, other *client.Client
+	var starter string
+	rt := &beforeThreadCreate{hook: func() {
+		err := other.DoJSON(t.Context(), "POST", "/channels/"+fakediscord.GeneralID+"/messages/"+starter+"/threads", map[string]any{"name": "Other"}, nil)
+		if err != nil {
+			t.Error(err)
+		}
+	}}
+	var c *sdktest.Conn
+	c, cl = sandbox(t, rt)
+	other = client.New("any")
+	other.BaseURL = cl.BaseURL
+	res, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Text: "Starter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	starter = res.MessageID
+	if _, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Thread: starter, Text: "reply"}); err != nil {
+		t.Fatalf("a thread that exists already must not fail: %v", err)
+	}
+	if got := threadTexts(t, c, starter); len(got) != 1 || got[0] != "reply" {
+		t.Fatalf("thread messages %q", got)
+	}
+	var ch client.Channel
+	if err := cl.DoJSON(t.Context(), "GET", "/channels/"+starter, nil, &ch); err != nil || ch.Name != "Other" {
+		t.Fatalf("the other send must make the thread: %+v: %v", ch, err)
+	}
+}
+
+func TestSendAttachmentStartsMissingThread(t *testing.T) {
+	c, _ := sandbox(t, nil)
+	starter, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Text: "Report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := threadCount(t, c)
+	if _, err := sendText(t, c, sdk.SendParams{Room: fakediscord.GeneralID, Thread: starter.MessageID, Text: "file", Attachments: []sdk.Attachment{{Path: file}}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := threadCount(t, c); n != before+1 {
+		t.Fatalf("threads: %d, want %d", n, before+1)
+	}
+	var page sdk.EventPage
+	if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: fakediscord.GeneralID, Thread: starter.MessageID, Limit: 10}, &page); err != nil || len(page.Events) != 1 || len(page.Events[0].Attachments) != 1 {
+		t.Fatalf("history %+v: %v", page, err)
+	}
+}
+
+func TestThreadName(t *testing.T) {
+	long := strings.Repeat("word ", 30)
+	for _, tc := range []struct{ in, want string }{
+		{"Plan the launch\nmore", "Plan the launch"},
+		{"  \n  ", "Thread"},
+		{"", "Thread"},
+		{long, strings.TrimSpace(strings.Repeat("word ", 19) + "word")},
+		{strings.Repeat("x", 150), strings.Repeat("x", 100)},
+		{strings.Repeat("é", 120), strings.Repeat("é", 100)},
+	} {
+		got := threadName(tc.in)
+		if got != tc.want || len([]rune(got)) > 100 {
+			t.Errorf("threadName(%.20q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

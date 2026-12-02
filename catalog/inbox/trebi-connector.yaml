@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: inbox
 title: "Agentic Inbox"
 description: "Read, send, and organize email in a self-hosted Agentic Inbox."
-version: 0.2.0
+version: 0.2.1
 publisher: trebi
 setup:
   login:
@@ -32,3 +32,4 @@ setup:
       help: "The mailbox to use when a command names none."
 actions:
   cli: {commands: [inbox-cli]}
+  sends: true

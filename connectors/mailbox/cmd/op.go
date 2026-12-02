@@ -86,7 +86,7 @@ func OpCommand() *cli.Command {
 				}
 				return mb.Draft(c.Context, d)
 			}),
-			opCommand("send", "Send a message (input: to, cc, bcc, subject, text, html, attachments, in_reply_to, or mime_base64)", func(c *cli.Context, mb *mail.Mailbox, in []byte) (any, error) {
+			opCommand("send", "Send a message (input: to, cc, bcc, subject, text, html, attachments, in_reply_to, or mime_base64 with to, cc, and bcc that name every recipient)", func(c *cli.Context, mb *mail.Mailbox, in []byte) (any, error) {
 				var d mail.Compose
 				if err := decode(in, &d); err != nil {
 					return nil, err
@@ -94,9 +94,16 @@ func OpCommand() *cli.Command {
 				return mb.Send(c.Context, d)
 			}),
 			replyCommand("reply", "Answer a message and save the answer as a draft (input: id, text, html, all, cc, bcc, attachments)", false),
-			replyCommand("reply_send", "Answer a message and send the answer (input: id, text, html, all, cc, bcc, attachments)", true),
-			idCommand("send_draft", "Send a saved draft and delete the draft (input: id)", func(c *cli.Context, mb *mail.Mailbox, id string) (any, error) {
-				return mb.SendDraft(c.Context, id)
+			replyCommand("reply_send", "Answer a message and send the answer (input: id, to, text, html, all, cc, bcc, attachments; to, cc, and bcc must name every recipient)", true),
+			opCommand("send_draft", "Send a saved draft and delete the draft (input: id, to, cc, bcc; to, cc, and bcc must name every recipient)", func(c *cli.Context, mb *mail.Mailbox, in []byte) (any, error) {
+				var q mail.SendDraftInput
+				if err := decode(in, &q); err != nil {
+					return nil, err
+				}
+				if q.ID == "" {
+					return nil, errNoDraftID
+				}
+				return mb.SendDraft(c.Context, q)
 			}),
 			idCommand("draft_delete", "Delete a saved draft (input: id)", func(c *cli.Context, mb *mail.Mailbox, id string) (any, error) {
 				if err := mb.DeleteDraft(c.Context, id); err != nil {
@@ -131,7 +138,10 @@ func OpCommand() *cli.Command {
 	}
 }
 
-var errNoID = errors.New("id: give the id of a message from search")
+var (
+	errNoID      = errors.New("id: give the id of a message from search")
+	errNoDraftID = errors.New("id: give the draft_id from draft or reply")
+)
 
 func replyCommand(name, usage string, send bool) *cli.Command {
 	return opCommand(name, usage, func(c *cli.Context, mb *mail.Mailbox, in []byte) (any, error) {
@@ -152,7 +162,7 @@ func idCommand(name, usage string, run func(c *cli.Context, mb *mail.Mailbox, id
 			return nil, err
 		}
 		if q.ID == "" {
-			return nil, errors.New("id: give the draft_id from draft or reply")
+			return nil, errNoDraftID
 		}
 		return run(c, mb, q.ID)
 	})

@@ -223,7 +223,7 @@ func TestReplyDraftAndSend(t *testing.T) {
 	if len(fake.Sent()) != 0 {
 		t.Fatal("reply must not send")
 	}
-	res, err = mb.Reply(ctx(t), mail.ReplyInput{ID: "INBOX:1", Text: "Yes.", Bcc: []string{"boss@example.com"}}, true)
+	res, err = mb.Reply(ctx(t), mail.ReplyInput{ID: "INBOX:1", To: []string{"Ann@Example.com"}, Text: "Yes.", Bcc: []string{"boss@example.com"}}, true)
 	if err != nil || !res.Sent {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -243,10 +243,10 @@ func TestSendDraftAndDeleteDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, draftRaw := fetchOne(t, fake, "Drafts")
-	if _, err := mb.SendDraft(ctx(t), "INBOX:1"); err == nil || !strings.Contains(err.Error(), "not a draft") {
+	if _, err := mb.SendDraft(ctx(t), mail.SendDraftInput{ID: "INBOX:1"}); err == nil || !strings.Contains(err.Error(), "not a draft") {
 		t.Fatalf("want not a draft, got %v", err)
 	}
-	res, err := mb.SendDraft(ctx(t), d.DraftID)
+	res, err := mb.SendDraft(ctx(t), mail.SendDraftInput{ID: d.DraftID, To: []string{"ann@example.com"}, Bcc: []string{"dan@example.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,5 +499,53 @@ func TestSaveAttachment(t *testing.T) {
 	}
 	if _, err := mb.SaveAttachment(ctx(t), mail.AttachmentInput{ID: "INBOX:1"}); err == nil {
 		t.Fatal("want an error with no name and no index")
+	}
+}
+
+func TestReplySendRefusesUnnamedRecipients(t *testing.T) {
+	fake, mb := setup(t, "")
+	const group = "From: Ann <ann@example.com>\r\nTo: me@example.com\r\nCc: Cy <cy@example.com>\r\nSubject: Plan\r\nMessage-ID: <plan-1@example.com>\r\n\r\nThe plan.\r\n"
+	if err := fake.Deliver("INBOX", []byte(group)); err != nil {
+		t.Fatal(err)
+	}
+	in := mail.ReplyInput{ID: "INBOX:3", All: true, To: []string{"ann@example.com"}, Text: "Ok."}
+	_, err := mb.Reply(ctx(t), in, true)
+	if err == nil || !strings.Contains(err.Error(), "goes to cy@example.com, which the input does not name") {
+		t.Fatalf("got %v", err)
+	}
+	if len(fake.Sent()) != 0 {
+		t.Fatal("a refused reply must not send")
+	}
+	in.To = nil
+	if _, err := mb.Reply(ctx(t), in, true); err == nil {
+		t.Fatal("want an error with no to")
+	}
+	in.Cc = []string{"cy@example.com"}
+	in.To = []string{"ann@example.com"}
+	if _, err := mb.Reply(ctx(t), in, true); err != nil || len(fake.Sent()) != 1 {
+		t.Fatalf("named recipients: %v", err)
+	}
+	in.To = nil
+	in.Cc = nil
+	if _, err := mb.Reply(ctx(t), in, false); err != nil {
+		t.Fatalf("a draft needs no to: %v", err)
+	}
+}
+
+func TestSendDraftRefusesUnnamedRecipients(t *testing.T) {
+	fake, mb := setup(t, "")
+	d, err := mb.Draft(ctx(t), mail.Compose{To: []string{"x@example.com"}, Subject: "Plan", Text: "The plan."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = mb.SendDraft(ctx(t), mail.SendDraftInput{ID: d.DraftID, To: []string{"y@example.com"}})
+	if err == nil || !strings.Contains(err.Error(), "goes to x@example.com, which the input does not name") {
+		t.Fatalf("got %v", err)
+	}
+	if len(fake.Sent()) != 0 {
+		t.Fatal("a refused draft must not send")
+	}
+	if _, raw := fetchAll(t, fake, "Drafts"); len(raw) != 1 {
+		t.Fatal("a refused draft must stay")
 	}
 }

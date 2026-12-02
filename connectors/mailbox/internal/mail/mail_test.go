@@ -183,7 +183,17 @@ func TestSend(t *testing.T) {
 func TestSendMIMEWithNoSentCopy(t *testing.T) {
 	fake, mb := setup(t, "")
 	raw := "From: me@example.com\r\nTo: ann@example.com\r\nSubject: Report\r\nMessage-ID: <rep-1@example.com>\r\n\r\nThe report.\r\n"
-	res, err := mb.Send(ctx(t), mail.Compose{MIMEBase64: base64.StdEncoding.EncodeToString([]byte(raw))})
+	enc := base64.StdEncoding.EncodeToString([]byte(raw))
+	if _, err := mb.Send(ctx(t), mail.Compose{MIMEBase64: enc}); err == nil || !strings.Contains(err.Error(), "goes to ann@example.com") {
+		t.Fatalf("want a refusal with no named recipient, got %v", err)
+	}
+	if _, err := mb.Send(ctx(t), mail.Compose{MIMEBase64: enc, To: []string{"bob@example.com"}}); err == nil {
+		t.Fatal("want a refusal for a recipient that the input does not name")
+	}
+	if len(fake.Sent()) != 0 {
+		t.Fatal("a refused message must not send")
+	}
+	res, err := mb.Send(ctx(t), mail.Compose{MIMEBase64: enc, To: []string{"Ann@example.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: gmail
 title: Gmail
 description: "Read, answer, and sort your Gmail. Start a job when new mail comes in. Sending is off until you turn it on."
-version: 0.4.1
+version: 0.5.0
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT
@@ -237,6 +237,7 @@ actions:
       description: Send a message from this account.
       readonly: false
       default: off
+      recipient: {fields: [to, cc, bcc], kind: address}
       command: [mailbox, --provider, gmail, op, send]
       stdin: json
       output: json
@@ -252,12 +253,14 @@ actions:
           html: {type: string, description: "The HTML body. With no text, the program makes the text from it."}
           attachments: {type: array, items: {type: string, maxLength: 1000}, description: "Files to attach: the full path of each file on this computer, for example a path from the attachment operation. All files together are at most 25 MiB."}
           in_reply_to: {type: string, maxLength: 998, description: The message_id of the message that this message replies to. Use reply to fill all reply fields.}
-          mime_base64: {type: string, description: A full message in base64. Give this or the other fields.}
+          mime_base64: {type: string, description: "A full message in base64. Give this or the other fields. With it, to, cc, and bcc must name every recipient of the message, or the program refuses the send."}
+        required: [to]
     - name: reply_send
       label: Send a reply
       description: Send a reply to a message. The program sets the recipients, the subject, and the conversation.
       readonly: false
       default: off
+      recipient: {fields: [to, cc, bcc], kind: address}
       command: [mailbox, --provider, gmail, op, reply_send]
       stdin: json
       output: json
@@ -269,15 +272,17 @@ actions:
           text: {type: string, description: The plain text body of the reply.}
           html: {type: string, description: The HTML body of the reply.}
           all: {type: boolean, description: Reply to all recipients. The default replies only to the sender.}
+          to: {type: array, items: {type: string}, description: The addresses that the reply goes to. The program refuses the send when the reply goes to another address.}
           cc: {type: array, items: {type: string}}
           bcc: {type: array, items: {type: string}}
           attachments: {type: array, items: {type: string, maxLength: 1000}, description: "Files to attach: the full path of each file on this computer, for example a path from the attachment operation. All files together are at most 25 MiB."}
-        required: [id]
+        required: [id, to]
     - name: send_draft
       label: Send a draft
       description: Send a message from Gmail Drafts, and then delete the draft.
       readonly: false
       default: off
+      recipient: {fields: [to, cc, bcc], kind: address}
       command: [mailbox, --provider, gmail, op, send_draft]
       stdin: json
       output: json
@@ -286,4 +291,7 @@ actions:
         type: object
         properties:
           id: {type: string, maxLength: 300, description: The draft_id from draft or reply.}
-        required: [id]
+          to: {type: array, items: {type: string}, description: The addresses that the draft goes to. The program refuses the send when the draft goes to another address.}
+          cc: {type: array, items: {type: string}}
+          bcc: {type: array, items: {type: string}}
+        required: [id, to]

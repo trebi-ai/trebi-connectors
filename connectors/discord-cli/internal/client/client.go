@@ -39,6 +39,7 @@ func New(token string) *Client {
 // APIError is an HTTP error answer of the Discord API.
 type APIError struct {
 	Status     int
+	Code       int // the Discord error code in the body, or 0
 	Body       string
 	RetryAfter time.Duration // set on 429
 }
@@ -107,6 +108,12 @@ func check(resp *http.Response) error {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	e := &APIError{Status: resp.StatusCode, Body: string(b)}
+	var body struct {
+		Code int `json:"code"`
+	}
+	if json.Unmarshal(b, &body) == nil {
+		e.Code = body.Code
+	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		e.RetryAfter = retryAfter(resp)
 	}

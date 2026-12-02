@@ -18,10 +18,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/client"
 	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/internal/config"
 	"github.com/trebi-ai/trebi-connectors/sdk"
+)
+
+// Discord error codes and limits that the adapter reads.
+const (
+	codeUnknownChannel = 10003
+	codeThreadExists   = 160004
+	maxThreadName      = 100
 )
 
 // Discord channel types.
@@ -179,17 +187,20 @@ func (a *Adapter) AuthStatus(context.Context) (sdk.AuthState, error) {
 	return sdk.AuthState{State: sdk.StateConnected, Account: account(*a.self)}, nil
 }
 
-// Send posts a message to the thread, or else to the room.
+// Send posts a message to the thread, or else to the room. A thread id
+// that is the id of a room message has no channel yet: the adapter starts
+// the thread on that message and posts again.
 func (a *Adapter) Send(ctx context.Context, m sdk.SendParams) (sdk.SendResult, error) {
 	target := cmp.Or(m.Thread, m.Room)
 	body := map[string]any{"content": m.Text}
 	if m.ReplyTo != "" {
 		body["message_reference"] = map[string]any{"message_id": m.ReplyTo, "fail_if_not_exists": false}
 	}
-	var msg client.Message
+	var post func() (client.Message, error)
 	if len(m.Attachments) == 0 {
-		if err := a.rest.DoJSON(ctx, "POST", "/channels/"+target+"/messages", body, &msg); err != nil {
-			return sdk.SendResult{}, a.wrap(err)
+		post = func() (msg client.Message, err error) {
+			err = a.rest.DoJSON(ctx, "POST", "/channels/"+target+"/messages", body, &msg)
+			return msg, err
 		}
 	} else {
 		files := make([]client.FileUpload, 0, len(m.Attachments))
@@ -204,14 +215,74 @@ func (a *Adapter) Send(ctx context.Context, m sdk.SendParams) (sdk.SendResult, e
 		if err != nil {
 			return sdk.SendResult{}, err
 		}
-		sent, err := a.rest.Upload(ctx, "/channels/"+target+"/messages", map[string]string{"payload_json": string(payload)}, files)
-		if err != nil {
-			return sdk.SendResult{}, a.wrap(err)
+		post = func() (client.Message, error) {
+			sent, err := a.rest.Upload(ctx, "/channels/"+target+"/messages", map[string]string{"payload_json": string(payload)}, files)
+			if err != nil {
+				return client.Message{}, err
+			}
+			return *sent, nil
 		}
-		msg = *sent
+	}
+	msg, err := post()
+	var e *client.APIError
+	if errors.As(err, &e) && e.Status == http.StatusNotFound && e.Code == codeUnknownChannel && m.Thread != "" && m.Room != "" && m.Thread != m.Room {
+		if err = a.threadFromMessage(ctx, m.Room, m.Thread, m.Text); err != nil {
+			return sdk.SendResult{}, err
+		}
+		msg, err = post()
+	}
+	if err != nil {
+		return sdk.SendResult{}, a.wrap(err)
 	}
 	a.remember(msg.ID, target)
 	return sdk.SendResult{MessageID: msg.ID, Thread: m.Thread}, nil
+}
+
+// threadFromMessage starts a thread on a room message, named from its
+// first line or else from text. A thread that exists already is success.
+func (a *Adapter) threadFromMessage(ctx context.Context, room, message, text string) error {
+	notFound := sdk.NotFound("This thread does not exist in the room")
+	var starter client.Message
+	if err := a.rest.DoJSON(ctx, "GET", "/channels/"+room+"/messages/"+message, nil, &starter); err != nil {
+		if isStatus(err, http.StatusNotFound) {
+			return notFound
+		}
+		return a.wrap(err)
+	}
+	name := threadName(cmp.Or(starter.Content, text))
+	err := a.rest.DoJSON(ctx, "POST", "/channels/"+room+"/messages/"+message+"/threads", map[string]any{"name": name}, nil)
+	var e *client.APIError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &e) && e.Status == http.StatusBadRequest && e.Code == codeThreadExists:
+		return nil
+	case isStatus(err, http.StatusNotFound):
+		return notFound
+	}
+	return a.wrap(err)
+}
+
+func isStatus(err error, status int) bool {
+	var e *client.APIError
+	return errors.As(err, &e) && e.Status == status
+}
+
+// threadName takes the first line of s, cut at 100 runes on a word
+// boundary. The fallback is "Thread".
+func threadName(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	line = strings.TrimSpace(line)
+	if r := []rune(line); len(r) > maxThreadName {
+		cut := string(r[:maxThreadName])
+		if !unicode.IsSpace(r[maxThreadName]) {
+			if i := strings.LastIndexFunc(cut, unicode.IsSpace); i > 0 {
+				cut = cut[:i]
+			}
+		}
+		line = strings.TrimSpace(cut)
+	}
+	return cmp.Or(line, "Thread")
 }
 
 // load reads an outbound attachment from its path or its URL.

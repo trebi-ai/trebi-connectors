@@ -17,6 +17,7 @@ type ReplyInput struct {
 	Text        string      `json:"text,omitempty"`
 	HTML        string      `json:"html,omitempty"`
 	All         bool        `json:"all,omitempty"`
+	To          []string    `json:"to,omitempty"`
 	Cc          []string    `json:"cc,omitempty"`
 	Bcc         []string    `json:"bcc,omitempty"`
 	Attachments []NewAttach `json:"attachments,omitempty"`
@@ -62,6 +63,9 @@ func (m *Mailbox) Reply(ctx context.Context, in ReplyInput, send bool) (ReplyRes
 	res := ReplyResult{Recipients: out.Recipients}
 	if !send {
 		res.DraftResult, err = s.saveDraft(out)
+		return res, err
+	}
+	if err := CheckDeclared(out.Recipients, in.To, in.Cc, in.Bcc); err != nil {
 		return res, err
 	}
 	sent, err := m.sendBuilt(ctx, out)

@@ -276,6 +276,31 @@ func (c Compose) Build(from string, now time.Time) (Built, error) {
 	return finish(raw, from, now)
 }
 
+// CheckDeclared returns an error when an actual recipient is not in to, cc,
+// or bcc. It compares the address part with no case.
+func CheckDeclared(actual []string, to, cc, bcc []string) error {
+	named := map[string]bool{}
+	for _, list := range [][]string{to, cc, bcc} {
+		for _, a := range list {
+			named[addrKey(a)] = true
+		}
+	}
+	var missing []string
+	seen := map[string]bool{}
+	for _, a := range actual {
+		k := addrKey(a)
+		if named[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		missing = append(missing, k)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the message goes to %s, which the input does not name; add them to to, cc, or bcc", strings.Join(missing, ", "))
+}
+
 // finish adds the missing From, Date, and Message-ID to a message and
 // makes the copy without Bcc.
 func finish(raw []byte, from string, now time.Time) (Built, error) {

@@ -25,13 +25,13 @@ Trebi runs each operation of this connection for you. Use `trebi connector call 
 2. Read the conversation with `thread` and the `id`. It gives all messages, oldest first, with the quoted text removed.
 3. Call `reply` with the `id` and the `text`. The program sets the recipients, the subject, and the conversation. Add `all: true` to answer all recipients.
 4. Tell the user that the draft is in Gmail Drafts. The result has a `draft_id`.
-5. When the user says "send it" and sending is on, call `send_draft` with the `draft_id`. Do not write the reply again.
+5. When the user says "send it" and sending is on, call `send_draft` with the `draft_id` and `to`, the addresses of the draft. Do not write the reply again. To send a reply at once, call `reply_send` with the `id`, the `text`, and `to`. Add `cc` for each address that `all: true` adds. The program refuses the send when the reply goes to an address that `to`, `cc`, and `bcc` do not name.
 
 ```bash
 trebi connector call gmail search --input gmail_query="from:ann invoice" --input limit=5 --json
 trebi connector call gmail thread --input id=gm:1784123456789012345 --json
 trebi connector call gmail reply --input id=gm:1784123456789012345 --input text="Yes, noon works." --json
-trebi connector call gmail send_draft --input id="[Gmail]/Drafts:7" --json
+trebi connector call gmail send_draft --input id="[Gmail]/Drafts:7" --input to=ann@example.com --json
 ```
 
 To write a new message, call `draft` with `to`, `subject`, and `text` or `html`. To attach files, give `attachments` as a list of full file paths on this computer. All files together are at most 25 MiB. To attach content that is not in a file, write it to a file first. To forward a file from a message, call `attachment` first and give its `path`.

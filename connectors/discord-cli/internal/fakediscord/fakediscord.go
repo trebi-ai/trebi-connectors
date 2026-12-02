@@ -146,7 +146,7 @@ func (s *Server) guilds(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) guildChannels(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("guild") != GuildID {
-		unknown(w, "Unknown Guild")
+		unknown(w, "Unknown Guild", codeUnknownGuild)
 		return
 	}
 	reply(w, http.StatusOK, s.list(func(ch *client.Channel) bool { return ch.GuildID == GuildID && ch.Type == typeText }))
@@ -154,7 +154,7 @@ func (s *Server) guildChannels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) activeThreads(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("guild") != GuildID {
-		unknown(w, "Unknown Guild")
+		unknown(w, "Unknown Guild", codeUnknownGuild)
 		return
 	}
 	threads := s.list(func(ch *client.Channel) bool { return ch.Type == typePublicThread && !archived(ch) })
@@ -164,7 +164,7 @@ func (s *Server) activeThreads(w http.ResponseWriter, r *http.Request) {
 func (s *Server) archived(w http.ResponseWriter, r *http.Request) {
 	parent := r.PathValue("channel")
 	if _, ok := s.find(parent); !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	threads := s.list(func(ch *client.Channel) bool { return ch.ParentID == parent && archived(ch) })
@@ -179,18 +179,18 @@ func (s *Server) patchChannel(w http.ResponseWriter, r *http.Request) {
 		Archived *bool `json:"archived"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Archived == nil {
-		invalid(w, "archived is missing")
+		invalid(w, "archived is missing", codeInvalidBody)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ch, ok := s.channels[r.PathValue("channel")]
 	if !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	if ch.Type != typePublicThread {
-		invalid(w, "archived: only a thread can be archived")
+		invalid(w, "archived: only a thread can be archived", codeInvalidBody)
 		return
 	}
 	ch.ThreadMetadata = &client.ThreadMetadata{Archived: *body.Archived, ArchiveTimestamp: time.Now().UTC()}
@@ -223,7 +223,7 @@ func (s *Server) find(id string) (client.Channel, bool) {
 func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 	ch, ok := s.find(r.PathValue("channel"))
 	if !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	reply(w, http.StatusOK, ch)
@@ -235,7 +235,7 @@ func (s *Server) openDM(w http.ResponseWriter, r *http.Request) {
 		RecipientID string `json:"recipient_id"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.RecipientID == "" {
-		invalid(w, "recipient_id is missing")
+		invalid(w, "recipient_id is missing", codeInvalidBody)
 		return
 	}
 	s.mu.Lock()
@@ -261,7 +261,7 @@ func (s *Server) openDM(w http.ResponseWriter, r *http.Request) {
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("channel")
 	if _, ok := s.find(id); !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	q := r.URL.Query()
@@ -295,7 +295,7 @@ func (s *Server) getMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if !ok {
-		unknown(w, "Unknown Message")
+		unknown(w, "Unknown Message", codeUnknownMessage)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -319,7 +319,7 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("channel")
 	ch, ok := s.find(id)
 	if !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	var body struct {
@@ -331,19 +331,19 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 	if mt == "multipart/form-data" {
 		var err error
 		if atts, err = s.readParts(multipart.NewReader(r.Body, params["boundary"]), &body); err != nil {
-			invalid(w, err.Error())
+			invalid(w, err.Error(), codeInvalidBody)
 			return
 		}
 	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		invalid(w, "body: "+err.Error())
+		invalid(w, "body: "+err.Error(), codeInvalidBody)
 		return
 	}
 	if body.Content == "" && len(atts) == 0 {
-		invalid(w, "Cannot send an empty message")
+		invalid(w, "Cannot send an empty message", codeInvalidBody)
 		return
 	}
 	if len([]rune(body.Content)) > 2000 {
-		invalid(w, "content: Must be 2000 or fewer in length.")
+		invalid(w, "content: Must be 2000 or fewer in length.", codeInvalidBody)
 		return
 	}
 	s.mu.Lock()
@@ -409,14 +409,14 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) {
 		Content string `json:"content"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Content == "" {
-		invalid(w, "content is missing")
+		invalid(w, "content is missing", codeInvalidBody)
 		return
 	}
 	s.mu.Lock()
 	m, ok := s.message(r.PathValue("channel"), r.PathValue("message"))
 	if !ok {
 		s.mu.Unlock()
-		unknown(w, "Unknown Message")
+		unknown(w, "Unknown Message", codeUnknownMessage)
 		return
 	}
 	now := time.Now().UTC()
@@ -435,7 +435,7 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	bot := s.users[BotID]
 	if !okc || !okm {
 		s.mu.Unlock()
-		unknown(w, "Unknown Message")
+		unknown(w, "Unknown Message", codeUnknownMessage)
 		return
 	}
 	emoji := client.Emoji{Name: r.PathValue("emoji")}
@@ -453,7 +453,7 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) typing(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.find(r.PathValue("channel")); !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -466,7 +466,7 @@ func (s *Server) createThread(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == "" {
-		invalid(w, "name is missing")
+		invalid(w, "name is missing", codeInvalidBody)
 		return
 	}
 	parent := r.PathValue("channel")
@@ -474,21 +474,21 @@ func (s *Server) createThread(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	ch, ok := s.channels[parent]
 	if !ok {
-		unknown(w, "Unknown Channel")
+		unknown(w, "Unknown Channel", codeUnknownChannel)
 		return
 	}
 	if ch.Type != typeText {
-		invalid(w, "Cannot create a thread in this channel")
+		invalid(w, "Cannot create a thread in this channel", codeInvalidBody)
 		return
 	}
 	id := r.PathValue("message")
 	if id != "" {
 		if _, ok := s.message(parent, id); !ok {
-			unknown(w, "Unknown Message")
+			unknown(w, "Unknown Message", codeUnknownMessage)
 			return
 		}
 		if _, ok := s.channels[id]; ok {
-			invalid(w, "A thread has already been created for this message")
+			invalid(w, "A thread has already been created for this message", codeThreadExists)
 			return
 		}
 	} else {
@@ -607,12 +607,21 @@ func reply(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v) //nolint:errcheck // the client went away
 }
 
-func unknown(w http.ResponseWriter, msg string) {
-	reply(w, http.StatusNotFound, map[string]any{"message": msg, "code": 10003})
+// Discord error codes.
+const (
+	codeUnknownChannel = 10003
+	codeUnknownGuild   = 10004
+	codeUnknownMessage = 10008
+	codeInvalidBody    = 50035
+	codeThreadExists   = 160004
+)
+
+func unknown(w http.ResponseWriter, msg string, code int) {
+	reply(w, http.StatusNotFound, map[string]any{"message": msg, "code": code})
 }
 
-func invalid(w http.ResponseWriter, msg string) {
-	reply(w, http.StatusBadRequest, map[string]any{"message": msg, "code": 50035})
+func invalid(w http.ResponseWriter, msg string, code int) {
+	reply(w, http.StatusBadRequest, map[string]any{"message": msg, "code": code})
 }
 
 func orEmpty[T any](s []T) []T {
