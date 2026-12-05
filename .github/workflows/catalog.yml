@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: tools/catalogctl/go.mod
           cache: false
@@ -49,9 +49,9 @@ jobs:
       HAS_APP_KEY: ${{ secrets.GH_APP_SECRET != '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version-file: go.work
           cache: false
       # A change in an entry, or in the program of the entry, checks that
       # entry. A change in the schema, the tools, the scripts, or this
@@ -148,7 +148,7 @@ jobs:
       platforms: ${{ steps.pending.outputs.platforms }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: tools/catalogctl/go.mod
           cache: false
@@ -190,11 +190,10 @@ jobs:
       MICROSOFT_TODO_CLIENT_ID: ${{ vars.MICROSOFT_TODO_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
-      # One toolchain for all programs. It must be at least the newest go
-      # line in connectors/*/go.mod.
-      - uses: actions/setup-go@v5
+      # go.work pins one toolchain for all programs.
+      - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version-file: go.work
           cache: false
       - name: Build
         env:
@@ -252,7 +251,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: tools/catalogctl/go.mod
           cache: false

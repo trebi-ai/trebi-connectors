@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/discord-cli
 
 go 1.25.5
 
+toolchain go1.26.5
+
 require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/urfave/cli/v2 v2.27.7

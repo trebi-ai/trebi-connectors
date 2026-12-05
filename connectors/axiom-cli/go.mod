@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/axiom-cli
 
 go 1.26.0
 
+toolchain go1.26.5
+
 require (
 	github.com/trebi-ai/trebi-connectors/sdk v0.10.0
 	github.com/urfave/cli/v2 v2.27.7

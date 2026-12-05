@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: sdk/go.mod
           cache: false
@@ -89,7 +89,7 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.clis) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: connectors/${{ matrix.cli }}/go.mod
           cache: false
