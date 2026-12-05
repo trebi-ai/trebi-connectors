@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/web-cli
 
 go 1.26.0
 
+toolchain go1.26.5
+
 require (
 	github.com/andybalholm/cascadia v1.3.5
 	github.com/trebi-ai/trebi-connectors/sdk v0.10.0

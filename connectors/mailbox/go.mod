@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/mailbox
 
 go 1.25.5
 
+toolchain go1.26.5
+
 require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.8
 	github.com/emersion/go-message v0.18.2

@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/plane-cli
 
 go 1.25.0
 
+toolchain go1.26.5
+
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/trebi-ai/trebi-connectors/sdk v0.10.0

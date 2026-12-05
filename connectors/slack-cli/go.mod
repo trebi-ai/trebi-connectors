@@ -2,6 +2,8 @@ module github.com/trebi-ai/trebi-connectors/connectors/slack-cli
 
 go 1.26.0
 
+toolchain go1.26.5
+
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/gorilla/websocket v1.5.3

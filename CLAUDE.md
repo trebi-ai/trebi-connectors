@@ -25,6 +25,8 @@ The daemon owns the protocol, the manifest schema, and the conformance checks. T
 | `scripts/` | `validate.sh` checks the catalog. `validate.sh --conformance` runs `trebi connector conformance` on each entry. `publish.sh` uploads to R2. |
 | `.claude/skills/connector-authoring/` | The skill with the full steps to build a connector program. |
 
+Each `go.mod` and `go.work` pin Go with the line `toolchain go1.26.5`. In workspace mode, Go reads the line in `go.work`. `mise.toml` sets `GOTOOLCHAIN` to the same version, so a shell with mise always runs that Go and downloads it when it is missing. Run `mise trust` once in each new clone or worktree. Without mise, an older local Go downloads and runs the pin, but a newer local Go wins over the line. CI reads the same line (`actions/setup-go@v6`, with `go-version-file` set to `go.mod` or `go.work`). To change the version, change all `toolchain` lines and `mise.toml` together.
+
 ## Rules for a catalog entry
 
 - The folder name is the `name` field of the manifest.
