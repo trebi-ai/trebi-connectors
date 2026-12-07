@@ -3,6 +3,7 @@ package serve_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -52,14 +53,25 @@ func account(t *testing.T) (*fakemail.Server, config.Settings, *mail.Mailbox) {
 
 func TestConnectedSendsEvents(t *testing.T) {
 	fake, s, mb := account(t)
-	c, res, st := start(t, serve.New(mb, s, "test"), t.TempDir())
+	dir := t.TempDir()
+	// A short sync finds mail that comes before IDLE starts.
+	a := serve.New(mb, s, "test", serve.WithWatchOptions(watch.WithSyncInterval(500*time.Millisecond)))
+	c, res, st := start(t, a, dir)
 	if st.State != sdk.StateConnected || res.Account == nil || res.Account.ID != "me@example.com" {
 		t.Fatalf("status %+v, account %+v", st, res.Account)
 	}
 	if len(res.Events) != 1 || res.Events[0].Type != watch.EventType {
 		t.Fatalf("events %v", res.Events)
 	}
-	time.Sleep(200 * time.Millisecond) // let the baseline land first
+	// The first sync writes the cursor. Mail before it sends no event.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "cursor.json")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no cursor after the first sync")
+		}
+	}
 	raw := "From: Ann <ann@example.com>\r\nTo: me@example.com\r\nSubject: Hi\r\nMessage-Id: <a1@example.com>\r\n\r\nHello there\r\n"
 	if err := fake.Deliver("INBOX", []byte(raw)); err != nil {
 		t.Fatal(err)

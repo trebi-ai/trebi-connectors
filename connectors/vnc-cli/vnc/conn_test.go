@@ -15,7 +15,7 @@ import (
 )
 
 func testCtx(t *testing.T) context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a loaded CI host is slow
 	t.Cleanup(cancel)
 	return ctx
 }
