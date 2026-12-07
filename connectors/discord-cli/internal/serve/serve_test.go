@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -735,6 +736,41 @@ func TestSendAttachmentStartsMissingThread(t *testing.T) {
 	var page sdk.EventPage
 	if err := c.Call(sdk.MethodMessagesHistory, sdk.HistoryQuery{Room: fakediscord.GeneralID, Thread: starter.MessageID, Limit: 10}, &page); err != nil || len(page.Events) != 1 || len(page.Events[0].Attachments) != 1 {
 		t.Fatalf("history %+v: %v", page, err)
+	}
+}
+
+// countCalls counts the requests to the fake Discord.
+type countCalls struct{ n atomic.Int64 }
+
+func (c *countCalls) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// TestBadID refuses a value that is not a Discord id before any API call,
+// as the dict that an agent once passed as the thread of a send.
+func TestBadID(t *testing.T) {
+	rt := &countCalls{}
+	c, _ := sandbox(t, rt)
+	dict := "{'thread': {'id': '1579518671171227659', 'title': 'Investigation'}}"
+	for _, tc := range []struct {
+		method, name string
+		params       any
+	}{
+		{sdk.MethodMessagesSend, "thread", sdk.SendParams{Room: fakediscord.GeneralID, Thread: dict, Text: "x", Format: "markdown", Key: "k-bad"}},
+		{sdk.MethodMessagesSend, "room", sdk.SendParams{Room: "general", Text: "x", Format: "markdown", Key: "k-bad-room"}},
+		{sdk.MethodThreadsCreate, "message", sdk.CreateThreadParams{Room: fakediscord.GeneralID, FromMessage: "m-1"}},
+		{sdk.MethodThreadsCreate, "room", sdk.CreateThreadParams{Room: "-5", Title: "x"}},
+		{sdk.MethodThreadsArchive, "thread", sdk.ArchiveThreadParams{Room: fakediscord.GeneralID, Thread: "0"}},
+	} {
+		before := rt.n.Load()
+		err := c.Call(tc.method, tc.params, nil)
+		if sdk.CodeOf(err) != sdk.CodeInvalid || !strings.Contains(err.Error(), tc.name+" must be a Discord id") {
+			t.Errorf("%s %+v: got %v", tc.method, tc.params, err)
+		}
+		if n := rt.n.Load() - before; n != 0 {
+			t.Errorf("%s %+v: %d Discord calls, want 0", tc.method, tc.params, n)
+		}
 	}
 }
 

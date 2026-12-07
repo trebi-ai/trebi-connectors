@@ -191,6 +191,9 @@ func (a *Adapter) AuthStatus(context.Context) (sdk.AuthState, error) {
 // that is the id of a room message has no channel yet: the adapter starts
 // the thread on that message and posts again.
 func (a *Adapter) Send(ctx context.Context, m sdk.SendParams) (sdk.SendResult, error) {
+	if err := cmp.Or(checkID("room", m.Room), checkID("thread", m.Thread)); err != nil {
+		return sdk.SendResult{}, err
+	}
 	target := cmp.Or(m.Thread, m.Room)
 	body := map[string]any{"content": m.Text}
 	if m.ReplyTo != "" {
@@ -553,6 +556,9 @@ func (a *Adapter) ListThreads(ctx context.Context, q sdk.ThreadQuery) (sdk.Threa
 
 // CreateThread starts a public thread, on a message when one is given.
 func (a *Adapter) CreateThread(ctx context.Context, p sdk.CreateThreadParams) (sdk.Thread, error) {
+	if err := cmp.Or(checkID("room", p.Room), checkID("message", p.FromMessage)); err != nil {
+		return sdk.Thread{}, err
+	}
 	body := map[string]any{"name": cmp.Or(p.Title, "Thread")}
 	path := "/channels/" + p.Room + "/threads"
 	if p.FromMessage != "" {
@@ -572,6 +578,9 @@ func (a *Adapter) CreateThread(ctx context.Context, p sdk.CreateThreadParams) (s
 func (a *Adapter) ArchiveThread(ctx context.Context, _, thread string) error {
 	if thread == "" {
 		return sdk.Invalid("thread is required")
+	}
+	if err := checkID("thread", thread); err != nil {
+		return err
 	}
 	var th client.Channel
 	if err := a.rest.DoJSON(ctx, "PATCH", "/channels/"+thread, map[string]any{"archived": true}, &th); err != nil {
@@ -863,6 +872,21 @@ func snowflake(id string) (uint64, bool) {
 	id, _, _ = strings.Cut(id, ".")
 	n, err := strconv.ParseUint(id, 10, 64)
 	return n, err == nil && n > 0
+}
+
+// checkID refuses a value that is not a Discord id before it goes into an
+// API path. An empty value passes.
+func checkID(name, id string) error {
+	if id == "" {
+		return nil
+	}
+	if n, err := strconv.ParseUint(id, 10, 64); err == nil && n > 0 {
+		return nil
+	}
+	if r := []rune(id); len(r) > 60 {
+		id = string(r[:60]) + "…"
+	}
+	return sdk.Invalid(fmt.Sprintf("%s must be a Discord id (digits only), got %q", name, id))
 }
 
 func bySnowflake(x, y client.Message) int {
