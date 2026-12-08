@@ -28,18 +28,34 @@ A ref names one value of one item: `Folder/Item Name#field`.
 
 To bind a value, list the items first. A list item has a ref and never a value. Then give the ref to the binding. Never print a value.
 
-## Commands
+## Find an item
 
 ```
-bitwarden-cli list [--query TEXT] [--folder NAME] [--limit N] [--cursor TOKEN]
-bitwarden-cli get REF...
-bitwarden-cli set NAME --folder FOLDER [--field password] --from-file -
-bitwarden-cli update REF --from-file -
-bitwarden-cli delete REF
-bitwarden-cli serve
+bitwarden-cli list --query github
+bitwarden-cli list --folder Development --limit 50
+bitwarden-cli list --folder Development --cursor <next>
 ```
 
-- `list` prints a page as JSON: `items`, `total`, and `next`. The user picks the folders that Trebi can reach.
-- `set`, `update`: the value comes from a file, or from stdin with `-`. A value never goes on the command line.
+`list` prints a page as JSON: `items`, `total`, and `next`. A list item has a ref and never a value. `--folder` also finds the items in the folders below it. A page holds 25 items by default and 100 at most. To get the next page, give the `next` token to `--cursor`. In Trebi, the user picks the folders that Trebi can reach.
+
+## Read a value
+
+```
+bitwarden-cli get "Development/Github Fritz#username"
+```
+
+`get` prints the value of each ref, one on each line. Read a value only when the task needs it, and never show it to the user.
+
+## Add, change, or delete an item
+
+```
+bitwarden-cli set "Github Fritz" --folder Development --from-file -
+bitwarden-cli update "Development/Github Fritz" --from-file new-password.txt
+bitwarden-cli update "Development/Github Fritz#notes" --from-file -
+bitwarden-cli delete "Development/Github Fritz"
+```
+
+- The value comes from a file, or from stdin with `--from-file -`. A value never goes on the command line.
+- `set` prints the ref of the new item. `--field` selects the field to set; the default is `password`.
 - `rbw` changes only the password and the notes of an item. `update REF#notes` changes the notes.
 - A password has one line.

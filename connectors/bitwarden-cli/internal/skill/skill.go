@@ -1,29 +1,22 @@
-// Package skill holds the bitwarden-cli reference (SKILL.md).
-// catalog/bitwarden/skill/SKILL.md is the file that people edit. This folder
-// keeps a byte-identical copy, because go:embed cannot read a file outside
-// the module.
+// Package skill holds a copy of catalog/bitwarden/skill. Edit the catalog
+// folder, then run go generate ./internal/skill.
 package skill
 
 import (
-	_ "embed"
-	"strings"
+	"embed"
+	"io/fs"
 )
 
-//go:generate cp ../../../../catalog/bitwarden/skill/SKILL.md SKILL.md
+//go:generate sh -c "rm -rf files && cp -R ../../../../catalog/bitwarden/skill files"
 
-//go:embed SKILL.md
-var raw []byte
+//go:embed files
+var files embed.FS
 
-// Raw gives a copy of the embedded file, with the frontmatter.
-func Raw() []byte { return append([]byte(nil), raw...) }
-
-// Body gives the reference without the frontmatter.
-func Body() string {
-	s := string(raw)
-	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
-		if _, body, found := strings.Cut(rest, "\n---\n"); found {
-			s = body
-		}
+// Files gives the skill folder: SKILL.md and references/*.md.
+func Files() fs.FS {
+	sub, err := fs.Sub(files, "files")
+	if err != nil {
+		panic(err)
 	}
-	return strings.TrimLeft(s, "\n")
+	return sub
 }
