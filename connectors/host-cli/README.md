@@ -1,6 +1,6 @@
 # host-cli
 
-A small Go CLI that reads the health of a Linux server over SSH: CPU, memory, swap, disks, load, the top processes, and the systemd services. It runs one shell script on the server (`internal/probe`) that reads `/proc`, `df`, `ps`, and `systemctl`. It needs no root and installs nothing. Its `serve` command is the Trebi adapter that reads the server at an interval. The catalog entry `catalog/host` uses it. The skill is `catalog/host/skill/SKILL.md`.
+A small Go CLI that reads the health of a Linux server over SSH: CPU, memory, swap, disks, load, the top processes, and the systemd services. It runs one shell script on the server (`internal/probe`) that reads `/proc`, `df`, `ps`, and `systemctl`. It needs no root and installs nothing. Its `serve` command is the Trebi adapter that reads the server at an interval. The catalog entry `catalog/host` uses it. The skill is `catalog/host/skill/SKILL.md`. `host-cli skills` prints it with the command reference, and needs no server and no key.
 
 ## Build
 

@@ -36,6 +36,9 @@ func newApp() *cli.App {
 			&cli.StringFlag{Name: "key", Usage: "the private key file (outside Trebi only; default: " + config.EnvKeyFile + ", the SSH agent, then ~/.ssh/id_*)"},
 		},
 		Before: func(c *cli.Context) error {
+			if c.Args().First() == "skills" {
+				return nil
+			}
 			s, err := config.Resolve(config.Flags{Host: c.String("host"), User: c.String("user"), KeyFile: c.String("key")})
 			if err != nil {
 				return err
@@ -43,7 +46,7 @@ func newApp() *cli.App {
 			c.App.Metadata["settings"] = s
 			return nil
 		},
-		Commands: []*cli.Command{cmd.SampleCommand(), cmd.ServeCommand(version)},
+		Commands: []*cli.Command{cmd.SampleCommand(), cmd.ServeCommand(version), cmd.SkillsCommand()},
 		Metadata: map[string]any{},
 	}
 }
