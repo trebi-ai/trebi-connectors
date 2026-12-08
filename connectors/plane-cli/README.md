@@ -75,8 +75,9 @@ plane-cli page list -W                       # workspace pages, also when a proj
 plane-cli api GET 'workspaces/{workspace}/members/'
 plane-cli listen -p ENG                      # poll: work item changes as JSON lines
 plane-cli listen --tunnel                    # webhook through a cloudflared quick tunnel
-plane-cli skill                              # this reference as Markdown; needs no API key
-plane-cli skill --raw                        # SKILL.md as it is, with the frontmatter
+plane-cli skills                             # the skill and its topics; needs no API key
+plane-cli skills commands work-item          # one level of the command reference
+plane-cli skills export ~/.claude/skills/plane-cli
 ```
 
 - A work item key (`ENG-42`) also sets the project.
@@ -100,7 +101,7 @@ plane-cli skill --raw                        # SKILL.md as it is, with the front
   `catalog/plane`.
 
 Run `plane-cli <command> --help` to see the flags, the API path, and the docs link.
-See `catalog/plane/skill/SKILL.md` for the full command list.
+`plane-cli skills commands` shows each command.
 
 ## Use with Trebi
 
@@ -122,7 +123,7 @@ OverSire runs `plane-cli` with `PLANE_MANAGED_BY=OverSire`. In this mode:
 - `auth login`, `auth logout`, `auth workspace add`, `auth workspace remove`, and `config set` fail with "Set this value in OverSire".
 - `listen` and `serve` fail with "OverSire does not run listen" and "OverSire does not run serve".
 - `--workspace` and `--project` still work.
-- `skill` prints the reference without the login and config parts.
+- `skills` leaves out the login and config parts in Trebi mode and in managed mode.
 
 ## Regenerate the spec
 

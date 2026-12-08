@@ -15,6 +15,7 @@ import (
 	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/serve"
 	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/spec"
 	"github.com/trebi-ai/trebi-connectors/sdk"
+	"github.com/trebi-ai/trebi-connectors/sdk/skills"
 )
 
 var version = "dev"
@@ -33,16 +34,35 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	cfg, err := config.Load()
+	cfg := &config.Config{}
+	if !skills.Requested(args) {
+		var err error
+		if cfg, err = config.Load(); err != nil {
+			return err
+		}
+	}
+	app, err := newApp(cfg)
 	if err != nil {
 		return err
 	}
+	if err := app.Run(ctx, args); err != nil {
+		var exitErr cli.ExitCoder
+		if errors.As(err, &exitErr) {
+			os.Exit(exitErr.ExitCode())
+		}
+		return err
+	}
+	return nil
+}
+
+// newApp builds the command tree. The root Before hook applies the flags to cfg.
+func newApp(cfg *config.Config) (*cli.Command, error) {
 	s, err := spec.Load()
 	if err != nil {
-		return fmt.Errorf("load spec: %w", err)
+		return nil, fmt.Errorf("load spec: %w", err)
 	}
 
-	commands := []*cli.Command{cmd.AuthCommand(), cmd.ConfigCommand(), cmd.APICommand(), cmd.ListenCommand(), cmd.ServeCommand(), cmd.OpCommand(), cmd.SkillCommand()}
+	commands := []*cli.Command{cmd.AuthCommand(), cmd.ConfigCommand(), cmd.APICommand(), cmd.ListenCommand(), cmd.ServeCommand(), cmd.OpCommand(), cmd.SkillsCommand()}
 	commands = append(commands, cmd.ResourceCommands(s, cmd.UploadCommands(s))...)
 
 	app := &cli.Command{
@@ -64,6 +84,9 @@ func run(ctx context.Context, args []string) error {
 		},
 		EnableShellCompletion: true,
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			if c.Args().First() == "skills" {
+				return ctx, nil
+			}
 			if c.IsSet("api-key") || c.IsSet("host") {
 				if err := config.RefuseFlag(); err != nil {
 					return ctx, err
@@ -111,15 +134,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	keepCommas(app)
-
-	if err := app.Run(ctx, args); err != nil {
-		var exitErr cli.ExitCoder
-		if errors.As(err, &exitErr) {
-			os.Exit(exitErr.ExitCode())
-		}
-		return err
-	}
-	return nil
+	return app, nil
 }
 
 // keepCommas stops cli from splitting slice flags at commas, because filter

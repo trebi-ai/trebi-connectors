@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/cmd"
 	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/config"
-	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/skill"
 )
 
 // runMode runs the CLI as main does and returns what it prints on stdout.
@@ -227,45 +227,96 @@ func TestManagedWorkspaceAndProjectFromEnv(t *testing.T) {
 	}
 }
 
-func TestSkillStandalone(t *testing.T) {
-	home(t)
-	out, err := runMode(t, "skill")
-	if err != nil || !strings.Contains(out, "auth login") || !strings.Contains(out, "## Trebi connector") || strings.Contains(out, "<!-- managed") || strings.HasPrefix(out, "---") {
-		t.Fatalf("standalone skill: %v\n%s", err, out)
+// badHome sets HOME to a temp folder with a config file that is not TOML,
+// and clears the mode env vars.
+func badHome(t *testing.T) {
+	t.Helper()
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "PLANE_CONFIG", "PLANE_API_KEY", "PLANE_HOST", "PLANE_MANAGED_BY"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	dir := filepath.Join(h, ".cli-tools", "plane-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("api_key = [not toml"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestSkillManaged(t *testing.T) {
-	managed(t)
-	out, err := runMode(t, "skill")
-	if err != nil || !strings.Contains(out, "Managed mode (OverSire)") || !strings.Contains(out, "## Identifiers") {
-		t.Fatalf("managed skill: %v\n%s", err, out)
+func TestSkills(t *testing.T) {
+	badHome(t)
+	if _, err := runMode(t, "auth", "show"); err == nil {
+		t.Fatal("auth show must fail with a bad config file")
 	}
-	for _, s := range []string{"auth login", "config.toml", "PLANE_CONFIG", "--api-key", "## Listen to changes", "## Trebi connector"} {
-		if strings.Contains(out, s) {
-			t.Errorf("managed skill has %q", s)
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "setup"},
+		{"skills", "commands", "work-item"},
+		{"skills", "commands", "work-item", "list"},
+	} {
+		out, err := runMode(t, args...)
+		if err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
 	}
-}
-
-func TestSkillTrebiMode(t *testing.T) {
-	home(t)
-	state := t.TempDir()
-	t.Setenv("TREBI_STATE_DIR", state)
-	t.Setenv("PLANE_MANAGED_BY", "OverSire")
-	out, err := runMode(t, "skill")
-	if err != nil || !strings.Contains(out, "auth login") || !strings.Contains(out, "## Trebi connector") {
-		t.Fatalf("Trebi mode must print the full text: %v\n%s", err, out)
+	out, _ := runMode(t, "skills")
+	if !strings.Contains(out, "run `plane-cli skills work-items`") || !strings.Contains(out, "plane-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
 	}
-	if entries, _ := os.ReadDir(state); len(entries) != 0 {
-		t.Fatalf("skill wrote the state folder: %v", entries)
+	if _, err := runMode(t, "skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
 	}
 }
 
-func TestSkillRaw(t *testing.T) {
-	managed(t)
-	out, err := runMode(t, "skill", "--raw")
-	if err != nil || out != string(skill.Raw()) || !strings.HasPrefix(out, "---\n") {
-		t.Fatalf("skill --raw: %v", err)
+func TestSkillsValidate(t *testing.T) {
+	app, err := newApp(&config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.NewSkill(app).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	for _, env := range []string{"TREBI_STATE_DIR", "PLANE_MANAGED_BY"} {
+		t.Run(env, func(t *testing.T) {
+			badHome(t)
+			val := "OverSire"
+			if env == "TREBI_STATE_DIR" {
+				val = t.TempDir()
+			}
+			t.Setenv(env, val)
+			out, err := runMode(t, "skills")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{"auth login", "--api-key", "skills setup", "skills listen"} {
+				if strings.Contains(out, s) {
+					t.Errorf("skills has %q", s)
+				}
+			}
+			out, err = runMode(t, "skills", "commands")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{"`listen`", "`serve`", "`config`", "--api-key"} {
+				if strings.Contains(out, s) {
+					t.Errorf("skills commands has %q", s)
+				}
+			}
+			if _, err := runMode(t, "skills", "setup"); err == nil {
+				t.Error("skills setup must fail: the topic is standalone")
+			}
+			if env == "TREBI_STATE_DIR" {
+				if entries, _ := os.ReadDir(val); len(entries) != 0 {
+					t.Fatalf("skills wrote the state folder: %v", entries)
+				}
+			}
+		})
 	}
 }
