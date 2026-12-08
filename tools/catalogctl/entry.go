@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -55,6 +58,10 @@ type Manifest struct {
 		MCP *struct {
 			URL string `yaml:"url"`
 		} `yaml:"mcp"`
+		Operations []struct {
+			Name    string   `yaml:"name"`
+			Command []string `yaml:"command"`
+		} `yaml:"operations"`
 	} `yaml:"actions"`
 	Events *struct {
 		Protocol string `yaml:"protocol"`
@@ -69,7 +76,13 @@ type Manifest struct {
 		Identity string     `yaml:"identity"`
 		Catchup  *yaml.Node `yaml:"catchup"`
 	} `yaml:"events"`
-	Channel *yaml.Node `yaml:"channel"`
+	Channel *Channel `yaml:"channel"`
+}
+
+// Channel is the channel block. yaml.v3 leaves a *yaml.Node field empty, so
+// the tool decodes the fields that it reads.
+type Channel struct {
+	Features []string `yaml:"features"`
 }
 
 // Install is the install block.
@@ -91,8 +104,10 @@ type GitHubRelease struct {
 
 // Input is one setup.inputs entry.
 type Input struct {
-	Name   string `yaml:"name"`
-	Secret bool   `yaml:"secret"`
+	Name     string `yaml:"name"`
+	Label    string `yaml:"label"`
+	Secret   bool   `yaml:"secret"`
+	Required bool   `yaml:"required"`
 }
 
 // LoginMethod is one setup.login entry. A method with an input belongs to
@@ -119,6 +134,14 @@ func (m Manifest) Capabilities() []string {
 		out = append(out, "channel")
 	}
 	return out
+}
+
+// ChannelFeatures returns channel.features, or nil with no channel block.
+func (m Manifest) ChannelFeatures() []string {
+	if m.Channel == nil {
+		return nil
+	}
+	return m.Channel.Features
 }
 
 // Runs is where the connector runs: "online" for an online MCP server with
@@ -251,9 +274,17 @@ func (e *Entry) Name() string { return filepath.Base(e.Dir) }
 
 // Validate checks the entry against the schema and the rules the schema
 // cannot express. It returns every problem it finds.
+// A Warning in the result is a rule that does not fail yet.
 func (e *Entry) Validate(schema *jsonschema.Resolved) []error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	warn := func(format string, args ...any) {
+		if skillsStrictFn() {
+			add(format, args...)
+			return
+		}
+		errs = append(errs, Warning{Msg: fmt.Sprintf(format, args...)})
+	}
 	m := e.Manifest
 	if err := schema.Validate(e.doc); err != nil {
 		add("schema: %v", err)
@@ -303,7 +334,7 @@ func (e *Entry) Validate(schema *jsonschema.Resolved) []error {
 			}
 		}
 	}
-	e.checkSkill(add)
+	e.checkSkill(add, warn)
 	e.checkSkillCopy(add)
 	e.checkTree(add)
 	return errs
@@ -339,9 +370,74 @@ func (e *Entry) checkJSONSchema(add func(string, ...any), rel string) {
 	}
 }
 
-// checkSkill checks the frontmatter of the skill: name and description.
-func (e *Entry) checkSkill(add func(string, ...any)) {
-	rel := filepath.Join(e.Manifest.SkillDir(), "SKILL.md")
+// The skill layout. The SDK (sdk/skills) has the same values; this module
+// keeps its own copy because it requires no SDK.
+const (
+	maxGuideSize = 8 << 10
+	maxTopicSize = 10 << 10
+	maxTopics    = 10
+	topicsDir    = "references"
+)
+
+var (
+	reservedTopics = []string{"commands", "export"}
+	topicRE        = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	linkRE         = regexp.MustCompile(`!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)`)
+	schemeRE       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+)
+
+// skillsStrict makes "no skills command" and the size budgets fail. Until
+// then they are a Warning.
+const skillsStrict = false
+
+// skillsStrictFn is a test hook.
+var skillsStrictFn = func() bool { return skillsStrict }
+
+// Warning is a problem of a rule that does not fail yet.
+type Warning struct{ Msg string }
+
+func (w Warning) Error() string { return w.Msg }
+
+// GuideFile is one Markdown file of the skill folder.
+type GuideFile struct {
+	Rel  string // SKILL.md or references/<topic>.md
+	Data []byte
+}
+
+// Guide reads SKILL.md and references/*.md of the skill folder.
+func (e *Entry) Guide() ([]GuideFile, error) {
+	dir := filepath.Join(e.Dir, e.Manifest.SkillDir())
+	data, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		return nil, err
+	}
+	out := []GuideFile{{Rel: "SKILL.md", Data: data}}
+	des, err := os.ReadDir(filepath.Join(dir, topicsDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range des {
+		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") || !strings.HasSuffix(d.Name(), ".md") {
+			continue
+		}
+		rel := topicsDir + "/" + d.Name()
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, GuideFile{Rel: rel, Data: data})
+	}
+	return out, nil
+}
+
+// checkSkill checks the skill folder: the frontmatter of SKILL.md, the
+// topic layout, the topic frontmatter, the relative links, and the sizes.
+func (e *Entry) checkSkill(add, warn func(string, ...any)) {
+	sd := e.Manifest.SkillDir()
+	rel := filepath.Join(sd, "SKILL.md")
 	data, err := os.ReadFile(filepath.Join(e.Dir, rel))
 	if err != nil {
 		add("skill: %s is missing", rel)
@@ -350,27 +446,245 @@ func (e *Entry) checkSkill(add func(string, ...any)) {
 	fm, err := Frontmatter(data)
 	if err != nil {
 		add("skill: %s: %v", rel, err)
+	} else {
+		for _, k := range []string{"name", "description"} {
+			if s, _ := fm[k].(string); strings.TrimSpace(s) == "" {
+				add("skill: %s: frontmatter needs %s", rel, k)
+			}
+		}
+	}
+	if len(data) > maxGuideSize {
+		warn("skill: %s is %d bytes; the limit is %d", rel, len(data), maxGuideSize)
+	}
+
+	dir := filepath.Join(e.Dir, sd)
+	var topics []string
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(d.Name(), ".") && p != dir {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		r, _ := filepath.Rel(dir, p)
+		r = filepath.ToSlash(r)
+		name, isTopic := strings.CutPrefix(r, topicsDir+"/")
+		isTopic = isTopic && !strings.Contains(name, "/") && strings.HasSuffix(name, ".md")
+		switch {
+		case r == "SKILL.md":
+		case !isTopic:
+			add("skill: %s/%s: only SKILL.md and %s/*.md are allowed", sd, r, topicsDir)
+		default:
+			topics = append(topics, strings.TrimSuffix(name, ".md"))
+		}
+		return nil
+	})
+	if err != nil {
+		add("skill: %v", err)
+	}
+	if len(topics) > maxTopics {
+		add("skill: %d topics; the limit is %d", len(topics), maxTopics)
+	}
+	var valid []string
+	for _, t := range topics {
+		trel := filepath.Join(sd, topicsDir, t+".md")
+		switch {
+		case !topicRE.MatchString(t):
+			add("skill: %s: the topic name must match %s", trel, topicRE)
+			continue
+		case slices.Contains(reservedTopics, t):
+			add("skill: %s: %q is a reserved name", trel, t)
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(e.Dir, trel))
+		if err != nil {
+			add("skill: %v", err)
+			continue
+		}
+		valid = append(valid, t)
+		checkTopicFrontmatter(add, trel, data)
+		if len(data) > maxTopicSize {
+			warn("skill: %s is %d bytes; the limit is %d", trel, len(data), maxTopicSize)
+		}
+	}
+
+	guide, err := e.Guide()
+	if err != nil {
+		add("skill: %v", err)
 		return
 	}
-	for _, k := range []string{"name", "description"} {
-		if s, _ := fm[k].(string); strings.TrimSpace(s) == "" {
-			add("skill: %s: frontmatter needs %s", rel, k)
+	linked := map[string]bool{}
+	for _, g := range guide {
+		for _, l := range MarkdownLinks(g.Data) {
+			target, ok := l.Resolve(g.Rel)
+			if !ok {
+				continue
+			}
+			if strings.HasPrefix(target, "../") || target == ".." {
+				add("skill: %s/%s:%d: the link %s points outside the skill folder", sd, g.Rel, l.Line, l.Target)
+				continue
+			}
+			if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(target))); err != nil || !st.Mode().IsRegular() {
+				add("skill: %s/%s:%d: the link %s points to no file", sd, g.Rel, l.Line, l.Target)
+				continue
+			}
+			if g.Rel == "SKILL.md" {
+				linked[target] = true
+			}
+		}
+	}
+	for _, t := range valid {
+		if !linked[topicsDir+"/"+t+".md"] {
+			add("skill: %s/%s/%s.md has no link from SKILL.md", sd, topicsDir, t)
 		}
 	}
 }
 
-// SkillCopy is the copy of the skill in the source folder of a program with
-// a skill command. go:embed cannot read the entry folder.
-const SkillCopy = "internal/skill/SKILL.md"
+// checkTopicFrontmatter checks the frontmatter of a topic: a one-line
+// description, and standalone as true or false. sdk/skills reads the
+// description with no YAML library, so a block scalar is not allowed.
+func checkTopicFrontmatter(add func(string, ...any), rel string, data []byte) {
+	fm, err := Frontmatter(data)
+	if err != nil {
+		add("skill: %s: %v", rel, err)
+		return
+	}
+	s, _ := fm["description"].(string)
+	raw := ""
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")[1:] {
+		if line == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(line, "description:"); ok {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if strings.TrimSpace(s) == "" || strings.HasPrefix(raw, ">") || strings.HasPrefix(raw, "|") {
+		add("skill: %s: frontmatter needs a one-line description", rel)
+	}
+	if v, ok := fm["standalone"]; ok {
+		if _, isBool := v.(bool); !isBool {
+			add("skill: %s: standalone must be true or false", rel)
+		}
+	}
+}
+
+// Link is a relative Markdown link outside code.
+type Link struct {
+	Line   int
+	Target string
+}
+
+// MarkdownLinks returns the links of md that are not in a code block or a
+// code span.
+func MarkdownLinks(md []byte) []Link {
+	var out []Link
+	fence := ""
+	for i, line := range strings.Split(strings.ReplaceAll(string(md), "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(t, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if f := fenceOf(t); f != "" {
+			fence = f
+			continue
+		}
+		text, _ := splitCodeSpans(line)
+		for _, m := range linkRE.FindAllStringSubmatch(text, -1) {
+			out = append(out, Link{Line: i + 1, Target: m[1]})
+		}
+	}
+	return out
+}
+
+// Resolve gives the slash path of the link target relative to the skill
+// folder, for a link in the file from. It reports false for a URL, an
+// anchor, or an absolute path.
+func (l Link) Resolve(from string) (string, bool) {
+	t := l.Target
+	if i := strings.IndexAny(t, "#?"); i >= 0 {
+		t = t[:i]
+	}
+	if t == "" || schemeRE.MatchString(t) || strings.HasPrefix(t, "/") {
+		return "", false
+	}
+	if u, err := url.PathUnescape(t); err == nil {
+		t = u
+	}
+	return path.Clean(path.Join(path.Dir(from), t)), true
+}
+
+// fenceOf returns the fence of a line that opens a code block, or "".
+func fenceOf(trimmed string) string {
+	for _, f := range []string{"```", "~~~"} {
+		if strings.HasPrefix(trimmed, f) {
+			n := len(trimmed) - len(strings.TrimLeft(trimmed, f[:1]))
+			return trimmed[:n]
+		}
+	}
+	return ""
+}
+
+// splitCodeSpans splits one line into the text outside `code` spans and
+// the text of the spans.
+func splitCodeSpans(line string) (text string, spans []string) {
+	var b strings.Builder
+	for {
+		i := strings.Index(line, "`")
+		if i < 0 {
+			break
+		}
+		n := len(line[i:]) - len(strings.TrimLeft(line[i:], "`"))
+		end := strings.Index(line[i+n:], line[i:i+n])
+		if end < 0 {
+			break
+		}
+		b.WriteString(line[:i])
+		spans = append(spans, line[i+n:i+n+end])
+		line = line[i+n+end+n:]
+	}
+	b.WriteString(line)
+	return b.String(), spans
+}
+
+// legacySkillCopy is the one-file copy of the skill in the source folder of
+// a program with a skill command. Remove it when each program has a skills
+// command.
+const legacySkillCopy = "internal/skill/SKILL.md"
+
+// SkillCopyDir is the copy of the skill folder in the source folder of a
+// program with a skills command. go:embed cannot read the entry folder.
+const SkillCopyDir = "internal/skill/files"
 
 // checkSkillCopy checks that a skill copy in the source folder is
-// byte-identical to the skill of the entry. No copy is not an error.
+// byte-identical to the skill folder of the entry. No copy is not an error.
 func (e *Entry) checkSkillCopy(add func(string, ...any)) {
 	bin := e.Manifest.CatalogBin()
 	if bin == "" {
 		return
 	}
-	got, err := os.ReadFile(filepath.Join(e.SourceDir(), SkillCopy))
+	sd := e.Manifest.SkillDir()
+	copyDir := filepath.Join(e.SourceDir(), SkillCopyDir)
+	if st, err := os.Stat(copyDir); err == nil && st.IsDir() {
+		diff, err := DiffDirs(copyDir, filepath.Join(e.Dir, sd))
+		switch {
+		case err != nil:
+			add("skill: %v", err)
+		case diff != "":
+			add("skill: connectors/%s/%s differs from %s/ (%s); run go generate ./internal/skill in connectors/%s", bin, SkillCopyDir, sd, diff, bin)
+		}
+		return
+	}
+	got, err := os.ReadFile(filepath.Join(e.SourceDir(), legacySkillCopy))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
@@ -378,13 +692,67 @@ func (e *Entry) checkSkillCopy(add func(string, ...any)) {
 		add("skill: %v", err)
 		return
 	}
-	want, err := os.ReadFile(filepath.Join(e.Dir, e.Manifest.SkillDir(), "SKILL.md"))
+	want, err := os.ReadFile(filepath.Join(e.Dir, sd, "SKILL.md"))
 	if err != nil {
 		return // checkSkill reports a missing skill
 	}
 	if !bytes.Equal(got, want) {
-		add("skill: connectors/%s/%s differs from %s/SKILL.md; run go generate ./internal/skill in connectors/%s", bin, SkillCopy, e.Manifest.SkillDir(), bin)
+		add("skill: connectors/%s/%s differs from %s/SKILL.md; run go generate ./internal/skill in connectors/%s", bin, legacySkillCopy, sd, bin)
 	}
+}
+
+// DiffDirs compares the regular files of two folders, with no dot files.
+// It returns the first file (slash path) that is in one folder only or
+// that has other bytes, or "" when the folders are equal.
+func DiffDirs(a, b string) (string, error) {
+	list := func(root string) (map[string][]byte, error) {
+		out := map[string][]byte{}
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(d.Name(), ".") && p != root {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			r, _ := filepath.Rel(root, p)
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			out[filepath.ToSlash(r)] = data
+			return nil
+		})
+		return out, err
+	}
+	fa, err := list(a)
+	if err != nil {
+		return "", err
+	}
+	fb, err := list(b)
+	if err != nil {
+		return "", err
+	}
+	names := slices.Collect(maps.Keys(fa))
+	for n := range fb {
+		if _, ok := fa[n]; !ok {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		x, inA := fa[n]
+		y, inB := fb[n]
+		if !inA || !inB || !bytes.Equal(x, y) {
+			return n, nil
+		}
+	}
+	return "", nil
 }
 
 // Frontmatter reads the YAML frontmatter of a Markdown file.

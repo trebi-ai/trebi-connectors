@@ -284,7 +284,8 @@ Then run the checks, and do the conformance check last:
 ```bash
 (cd connectors/<cli> && go vet ./... && go test ./...)
 scripts/validate.sh
+scripts/validate.sh --skills <name>
 scripts/validate.sh --conformance <name>
 ```
 
-`--conformance` needs a `trebi` on `PATH` that has the `connector conformance` command. It builds the program, puts it on `PATH`, and runs `trebi connector conformance --manifest catalog/<name>`. For a program in `connectors/`, it adds `--strict`, so a `warn` row also fails. Every suite must pass.
+`--skills` builds the program and runs the skills checks of `tools/catalogctl` on it. It needs no `trebi`. `--conformance` needs a `trebi` on `PATH` that has the `connector conformance` command. It builds the program, puts it on `PATH`, and runs `trebi connector conformance --manifest catalog/<name>`. For a program in `connectors/`, it adds `--strict`, so a `warn` row also fails. Every suite must pass.

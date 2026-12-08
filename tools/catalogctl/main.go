@@ -2,6 +2,7 @@
 //
 //	catalogctl validate [flags] [name...]
 //	catalogctl build --out DIR [--bin DIR] [flags]
+//	catalogctl skills --bin DIR [name...]
 //	catalogctl pending [--previous FILE|URL]
 //	catalogctl entries
 //	catalogctl keygen
@@ -41,7 +42,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: catalogctl validate|build|pending|entries|keygen")
+		return errors.New("usage: catalogctl validate|build|skills|pending|entries|keygen")
 	}
 	cmd, args := args[0], args[1:]
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -52,7 +53,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	checkAssets := fs.Bool("check-assets", false, "validate: fail an entry whose github_release assets do not exist")
 	out := fs.String("out", "", "build: the output folder")
 	previous := fs.String("previous", "", "build, pending: the published index.json, as a file or a URL")
-	bin := fs.String("bin", "", "build: the folder of the program archives, as <name>/<bin>_<os>_<arch>.tar.gz")
+	bin := fs.String("bin", "", "build: the folder of the program archives, as <name>/<bin>_<os>_<arch>.tar.gz; skills: the folder of the built programs, as <bin>")
 	baseURL := fs.String("base-url", BaseURL, "build: the public URL of the v1 folder")
 	pub := fs.String("public-key", PublicKey, "build: the expected public key of CATALOG_SIGNING_KEY")
 	if err := fs.Parse(args); err != nil {
@@ -103,6 +104,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		return o.Write(*out, key)
+	case "skills":
+		// Only an entry with a program that the catalog builds has a
+		// skills command. An actions-only entry is exempt.
+		if *bin == "" {
+			return errors.New("skills: --bin is required")
+		}
+		entries, err := loadEntries(*root, fs.Args())
+		if err != nil {
+			return err
+		}
+		bad, n := 0, 0
+		for _, e := range entries {
+			if e.Manifest.CatalogBin() == "" {
+				continue
+			}
+			n++
+			if checkSkills(ctx, e, *bin, stdout) > 0 {
+				bad++
+			}
+		}
+		if bad > 0 {
+			return fmt.Errorf("skills: %d of %d programs failed", bad, n)
+		}
+		return nil
 	case "pending":
 		entries, err := loadEntries(*root, nil)
 		if err != nil {
@@ -169,8 +194,14 @@ func validate(ctx context.Context, entries []*Entry, schemaPath string, shared S
 	}
 	bad := 0
 	for _, e := range entries {
-		errs := append(e.Validate(schema), shared.Check(e)...)
-		for _, err := range errs {
+		var errs []error
+		for _, err := range append(e.Validate(schema), shared.Check(e)...) {
+			var warn Warning
+			if errors.As(err, &warn) {
+				fmt.Fprintf(w, "warn %s: %v\n", e.Name(), err)
+				continue
+			}
+			errs = append(errs, err)
 			fmt.Fprintf(w, "FAIL %s: %v\n", e.Name(), err)
 		}
 		if len(errs) > 0 {

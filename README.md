@@ -76,6 +76,7 @@ The CLIs in `connectors/` require the SDK by its tag `sdk/vX.Y.Z`. The committed
 (cd connectors/whatsapp-cli && CGO_ENABLED=1 go test -tags sqlite_fts5 ./...)
 for c in github-cli linear-cli notion-cli microsoft-todo-cli mailbox web-cli host-cli axiom-cli slack-cli plane-cli bitwarden-cli infisical-cli; do (cd connectors/$c && go test ./...); done
 (cd tools/catalogctl && GOWORK=off go test ./...)
+scripts/validate.sh --skills
 scripts/validate.sh --conformance
 ```
 

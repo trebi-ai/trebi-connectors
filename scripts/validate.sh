@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Validate the catalog. With no names, it checks every entry.
 #
-#   scripts/validate.sh [--conformance] [--no-external-cli] [--check-assets] [name...]
+#   scripts/validate.sh [--skills] [--conformance] [--no-external-cli] [--check-assets] [name...]
+#
+# --skills builds the program of each entry with install.catalog and runs
+# "catalogctl skills" on it: the contract of "<bin> skills", the examples of
+# the guide against the command tree, the usage of each command, and the
+# Trebi surface in the guide. It needs no trebi on PATH. An entry with no
+# program has no skills command, so the check skips it.
 #
 # --conformance runs "trebi connector conformance --manifest catalog/<name>"
 # for each entry. When connectors/<bin> has the program of the entry, it
@@ -18,12 +24,14 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 conformance=0
+skills=0
 external_cli=1
 flags=()
 names=()
 for a in "$@"; do
   case "$a" in
     --conformance) conformance=1 ;;
+    --skills) skills=1 ;;
     --no-external-cli) external_cli=0 ;;
     --check-assets) flags+=(--check-assets) ;;
     *) names+=("$a") ;;
@@ -42,6 +50,26 @@ if [ -f "$upstream" ] && ! cmp -s "$upstream" "$root/schema/trebi-connector.sche
   exit 1
 fi
 
+bin="$tmp/bin"
+mkdir "$bin"
+entries="$("$tmp/catalogctl" entries --root "$root" ${names[@]+"${names[@]}"})"
+
+# build_programs builds the program of each entry whose source is in
+# connectors/, once, into $bin.
+build_programs() {
+  local name version cli
+  while IFS=$'\t' read -r name version cli; do
+    if [ -n "$cli" ] && [ -d "$root/connectors/$cli" ] && [ ! -x "$bin/$cli" ]; then
+      "$root/connectors/$cli/scripts/build.sh" "$version" "$bin/$cli" >/dev/null
+    fi
+  done <<<"$entries"
+}
+
+if [ "$skills" = 1 ]; then
+  build_programs
+  "$tmp/catalogctl" skills --root "$root" --bin "$bin" ${names[@]+"${names[@]}"}
+fi
+
 [ "$conformance" = 1 ] || exit 0
 if ! command -v trebi >/dev/null || ! trebi connector conformance --help >/dev/null 2>&1; then
   echo "FAIL trebi on PATH has no \"connector conformance\" command; install a newer trebi release" >&2
@@ -52,17 +80,12 @@ if [[ "$(trebi connector conformance --help 2>&1)" != *--strict* ]]; then
   exit 1
 fi
 
-bin="$tmp/bin"
-mkdir "$bin"
+build_programs
 cp "$root"/scripts/fakes/* "$bin"/
 export PATH="$bin:$PATH"
 failed=()
-entries="$("$tmp/catalogctl" entries --root "$root" ${names[@]+"${names[@]}"})"
 while IFS=$'\t' read -r name version cli; do
   [ -n "$name" ] || continue
-  if [ -n "$cli" ] && [ -d "$root/connectors/$cli" ] && [ ! -x "$bin/$cli" ]; then
-    "$root/connectors/$cli/scripts/build.sh" "$version" "$bin/$cli" >/dev/null
-  fi
   suites=()
   if [ -n "$cli" ] && [ -d "$root/connectors/$cli" ]; then suites+=(--strict); fi
   if [ -z "$cli" ] && [ "$external_cli" = 0 ]; then

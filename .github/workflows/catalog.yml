@@ -136,6 +136,51 @@ jobs:
         # NAMES is split into one argument per entry.
         run: scripts/validate.sh --conformance --no-external-cli $NAMES
 
+  # Checks "<bin> skills" of each picked program. It runs on a push too,
+  # because this team pushes to main. It needs no trebi.
+  skills:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.work
+          cache: false
+      # The same pick as the conformance job.
+      - name: Pick the entries
+        id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          changed="$(scripts/changed.sh "$BASE")"
+          all=false
+          if grep -qE '^(\*$|schema/|tools/catalogctl/|scripts/(validate|changed|go-build)\.sh|scripts/fakes/|\.github/workflows/catalog\.yml)' <<<"$changed"; then
+            all=true
+          fi
+          names=()
+          while IFS=$'\t' read -r name _ cli; do
+            [ -n "$name" ] || continue
+            if [ "$all" = true ] || grep -q "^catalog/$name/" <<<"$changed" \
+              || { [ -n "$cli" ] && grep -q "^connectors/$cli/" <<<"$changed"; }; then
+              names+=("$name")
+            fi
+          done < <(cd tools/catalogctl && GOWORK=off go run . entries --root ../..)
+          echo "entries: ${names[*]-none}"
+          if [ ${#names[@]} -eq 0 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the skills of the picked entries
+        if: steps.pick.outputs.run == 'true'
+        env:
+          NAMES: ${{ steps.pick.outputs.names }}
+        # NAMES is split into one argument per entry.
+        run: scripts/validate.sh --skills $NAMES
+
   # Lists the program archives of each install.catalog entry whose version
   # the published index does not have yet.
   plan:
