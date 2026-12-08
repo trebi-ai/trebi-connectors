@@ -19,6 +19,8 @@ The login asks for the scopes `openid profile offline_access Tasks.ReadWrite`. T
 - Add `--json` (`-j`) to any command for JSON output. Use JSON when you read ids or fields.
 - These commands change data: each `create`, `update`, `delete`, `complete`, `reopen`, `check`, `uncheck`, `add`, and `renew`. Ask the user before you delete a list, a task, or a file.
 
+Run `microsoft-todo-cli skills commands` to see all commands. Add a command path to see its flags, for example `microsoft-todo-cli skills commands tasks create`.
+
 ## Login
 
 ```bash
@@ -26,6 +28,14 @@ microsoft-todo-cli auth status --json   # logged_in, valid, account
 ```
 
 If the login is missing or not valid, tell the user to log in again from the Trebi connection.
+
+<!-- standalone -->
+
+Outside Trebi, log in one time with `microsoft-todo-cli auth login`. It shows a code and a Microsoft page on stderr. Type the code on that page. The CLI keeps the login in `~/.cli-tools/microsoft-todo-cli/auth.json`. `microsoft-todo-cli auth logout` forgets the login.
+
+The Microsoft app comes from `--client-id`, then `MICROSOFT_TODO_CLIENT_ID`, then the app of the build. The tenant comes from `--tenant`, then `MICROSOFT_TODO_TENANT`, then `common`. Put these flags before the command. In Trebi, the connection inputs set them, and the flags fail with "Trebi sets this value".
+
+<!-- /standalone -->
 
 ## Lists
 
@@ -72,85 +82,18 @@ Field flags of `create` and `update`:
 ## Steps (checklist items)
 
 ```bash
-microsoft-todo-cli checklist list   --list Trip --task <task id>
 microsoft-todo-cli checklist create --list Trip --task <task id> --name "Passport"
 microsoft-todo-cli checklist check  --list Trip --task <task id> --id <step id>
-microsoft-todo-cli checklist uncheck --list Trip --task <task id> --id <step id>
-microsoft-todo-cli checklist update --list Trip --task <task id> --id <step id> --name "Passport and visa"
-microsoft-todo-cli checklist delete --list Trip --task <task id> --id <step id>
 ```
 
-## Links (linked resources)
+For all step commands, and for the links, files, and extensions of a task, read [steps, links, files, and extensions](references/items.md).
 
-A link points from a task to an item in another app.
+<!-- standalone -->
 
-```bash
-microsoft-todo-cli links list   --list Work --task <task id>
-microsoft-todo-cli links create --list Work --task <task id> --app "GitHub" --name "Issue 42" --url "https://github.com/o/r/issues/42" [--external-id 42]
-microsoft-todo-cli links update --list Work --task <task id> --id <link id> --name "Issue 42 (closed)"
-microsoft-todo-cli links delete --list Work --task <task id> --id <link id>
-```
+To watch lists for changes outside Trebi, or to manage Graph subscriptions yourself, read [watch](references/watch.md).
 
-## Files (attachments)
+<!-- /standalone -->
 
-A file can have at most 25 MB. The CLI sends a file of 3 MB or more in parts.
+## In a Trebi run
 
-```bash
-microsoft-todo-cli attachments list --list Work --task <task id>                 # ID  NAME  TYPE  SIZE
-microsoft-todo-cli attachments add  --list Work --task <task id> --file ./report.pdf [--name "Report.pdf"]
-microsoft-todo-cli attachments get  --list Work --task <task id> --id <file id> -o ./report.pdf   # -o - writes to stdout
-microsoft-todo-cli attachments delete --list Work --task <task id> --id <file id>
-```
-
-## Extensions (custom data)
-
-An open extension keeps your own JSON fields on a list, or on a task with `--task`. For some accounts, for example personal Microsoft accounts, Microsoft does not list extensions: `extensions list` fails with 404. Then use `extensions get --name`.
-
-```bash
-microsoft-todo-cli extensions create --list Work [--task <task id>] --name com.example.sync --data '{"externalId":"A-1"}'
-microsoft-todo-cli extensions get    --list Work [--task <task id>] --name com.example.sync
-microsoft-todo-cli extensions update --list Work [--task <task id>] --name com.example.sync --data '{"externalId":"A-2"}'
-microsoft-todo-cli extensions list   --list Work [--task <task id>]
-microsoft-todo-cli extensions delete --list Work [--task <task id>] --name com.example.sync
-```
-
-## Watch changes from the CLI
-
-`watch` asks Microsoft for the changes of the lists, at each interval. It writes one JSON line for each change, until it stops. It needs no public URL.
-
-```bash
-microsoft-todo-cli watch --list Work --list Groceries --interval 30s [--from-start]
-# {"change":"created","list":"Work","list_id":"...","task":{...},"at":"2026-10-09T12:00:00Z"}
-```
-
-`change` is `created`, `updated`, or `deleted`. A deleted task has only its `id` and `@removed`. When a task is created and deleted between two polls, Microsoft can send no change for it.
-
-## Graph subscriptions (webhooks)
-
-A subscription makes Microsoft post each task change of a list to a public HTTPS URL. The URL must send back the `validationToken` query value as `text/plain` with status 200 in 10 seconds. A subscription ends after at most 70h30m. Renew it before then.
-
-```bash
-microsoft-todo-cli subscriptions create --list Work --url https://example.com/hook [--change-type created,updated,deleted] [--expires 70h] [--client-state <secret>]
-microsoft-todo-cli subscriptions list
-microsoft-todo-cli subscriptions get   --id <subscription id>
-microsoft-todo-cli subscriptions renew --id <subscription id> [--expires 70h]
-microsoft-todo-cli subscriptions delete --id <subscription id>
-```
-
-The Trebi connector makes and renews its own subscriptions. Do not delete a subscription that you did not make.
-
-## Events
-
-The connector sends one event type, `task`. The room is the list. The data has:
-
-- `change`: `created`, `updated`, or `deleted`.
-- `task_id` and `list_id`.
-- `title`, `status`, `importance`, `categories`, `note`, `due`, `start`, `reminder`, `has_attachments`, `created_at`, `completed_at`, and `modified_at`. A deleted task has only `change`, `task_id`, and `list_id`.
-
-Microsoft does not tell who changed a task, so the event has no sender. To read the steps, links, or files of the task, use the commands above with `--list <list_id> --task <task_id>`.
-
-## How the connector watches a list
-
-- With a Trebi Cloud link, Microsoft sends each change at once (live). The connector renews the link before it expires.
-- Without a link, the connector asks Microsoft for the changes every 5 minutes (poll).
-- A switch between live and poll can repeat one change with another event id. A job that starts from a task event must accept the same change two times. Use `task_id` and `modified_at` to find a repeat.
+The connector sends one event type, `task`, for each task created, changed, or deleted in a watched list. The room is the list. For the data and the watch modes, read [Trebi events](references/trebi.md).

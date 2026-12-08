@@ -222,3 +222,87 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+// skillsRig is a rig with no Microsoft app, so a command that needs the
+// login fails.
+func skillsRig(t *testing.T) *cliRig {
+	t.Helper()
+	r := newRig(t)
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "MICROSOFT_TODO_CLIENT_ID", "MICROSOFT_TODO_TENANT"} {
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	return r
+}
+
+func TestSkills(t *testing.T) {
+	r := skillsRig(t)
+	if _, err := r.try("lists", "list"); err == nil {
+		t.Fatal("lists list must fail with no login")
+	}
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "items"},
+		{"skills", "watch"},
+		{"skills", "trebi"},
+		{"skills", "commands"},
+		{"skills", "commands", "tasks"},
+		{"skills", "commands", "tasks", "create"},
+	} {
+		if out, err := r.try(args...); err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	out, _ := r.try("skills")
+	if !strings.Contains(out, "run `microsoft-todo-cli skills items`") || !strings.Contains(out, "microsoft-todo-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
+	}
+	if _, err := r.try("skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+
+	// In Trebi mode the root Before refuses --client-id; skills does not run it.
+	t.Setenv("TREBI_STATE_DIR", t.TempDir())
+	if _, err := r.try("--client-id", "x", "lists", "list"); err == nil || !strings.Contains(err.Error(), "Trebi sets this value") {
+		t.Fatalf("--client-id in Trebi mode: %v", err)
+	}
+	if _, err := r.try("--client-id", "x", "skills"); err != nil {
+		t.Fatalf("skills must skip the root Before: %v", err)
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := cmd.NewSkill(newApp()).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	r := skillsRig(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	out, err := r.try("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"auth login", "--client-id", "--tenant", "skills watch"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills has %q", s)
+		}
+	}
+	out, err = r.try("skills", "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"`watch`", "`subscriptions`", "`serve`", "--client-id", "--tenant"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills commands has %q", s)
+		}
+	}
+	if _, err := r.try("skills", "watch"); err == nil {
+		t.Error("skills watch must fail: the topic is standalone")
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
+	}
+}

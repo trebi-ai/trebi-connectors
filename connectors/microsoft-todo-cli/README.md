@@ -36,7 +36,7 @@ microsoft-todo-cli watch --list Work --interval 30s            # one JSON line f
 microsoft-todo-cli lists list --json                            # JSON output
 ```
 
-Each command takes named flags, so the flags work in any order. `--list` takes a list id or a list name. `microsoft-todo-cli <command> --help` shows all flags. `../../catalog/microsoft-todo/skill/SKILL.md` shows each command.
+Each command takes named flags, so the flags work in any order. `--list` takes a list id or a list name. `microsoft-todo-cli <command> --help` shows all flags. `microsoft-todo-cli skills` prints the skill, and `microsoft-todo-cli skills commands` shows each command. It needs no login. The skill source is `../../catalog/microsoft-todo/skill/`.
 
 `auth login` asks for `openid profile offline_access Tasks.ReadWrite`. The account name comes from the `id_token`, because a token with only `Tasks.ReadWrite` cannot read `/me`. It writes the tokens, the app id, and the tenant to `~/.cli-tools/microsoft-todo-cli/auth.json`. A refresh uses the app and the tenant of the login. The CLI refreshes the token when it expires and saves the new token there. There is no env var for a token.
 

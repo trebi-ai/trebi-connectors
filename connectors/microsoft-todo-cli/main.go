@@ -38,6 +38,9 @@ func newApp() *cli.App {
 			&cli.StringFlag{Name: "tenant", Usage: "Microsoft tenant: common, consumers, organizations, or a tenant id (default: $" + config.EnvTenant + ", then common)"},
 		},
 		Before: func(c *cli.Context) error {
+			if c.Args().First() == "skills" {
+				return nil
+			}
 			s, err := config.Resolve(config.Flags{ClientID: c.String("client-id"), Tenant: c.String("tenant")}, clientID)
 			if err != nil {
 				return err
@@ -56,6 +59,7 @@ func newApp() *cli.App {
 			cmd.SubscriptionsCommand(),
 			cmd.WatchCommand(),
 			cmd.ServeCommand(version),
+			cmd.SkillsCommand(),
 		},
 		Metadata: map[string]any{},
 	}
