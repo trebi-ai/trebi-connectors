@@ -129,24 +129,18 @@ func skillCommands(cmds []*cli.Command) []skills.Command {
 }
 ```
 
-cobra. The persistent flags of the root become root flags. The words of `Use` after the first word become `ArgsUsage`.
+cobra. Each command gets the flags that it defines, persistent or not (`LocalFlags`). A persistent flag thus shows on the command that defines it, and not again on each child. The words of `Use` after the first word become `ArgsUsage`.
 
 ```go
-func skillTree(root *cobra.Command) skills.Command {
-	t := skillCommand(root)
-	t.Flags = append(skillFlags(root.PersistentFlags()), t.Flags...)
-	return t
-}
-
-func skillCommand(c *cobra.Command) skills.Command {
+func skillTree(c *cobra.Command) skills.Command {
 	t := skills.Command{Name: c.Name(), Aliases: c.Aliases, Usage: c.Short, Hidden: c.Hidden}
 	if _, args, ok := strings.Cut(c.Use, " "); ok {
 		t.ArgsUsage = strings.TrimSpace(args)
 	}
-	t.Flags = skillFlags(c.LocalNonPersistentFlags())
+	t.Flags = skillFlags(c.LocalFlags())
 	for _, sub := range c.Commands() {
 		if sub.Name() != "help" && sub.Name() != "completion" {
-			t.Commands = append(t.Commands, skillCommand(sub))
+			t.Commands = append(t.Commands, skillTree(sub))
 		}
 	}
 	return t
