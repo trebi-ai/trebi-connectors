@@ -31,11 +31,11 @@ func QueryCommand() *cli.Command {
 				Name:  "legacy",
 				Usage: "Run a legacy structured query (POST /v1/datasets/{name}/query)",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
 					bodyFlag(),
-					&cli.StringFlag{Name: "saveAsKind"},
-					&cli.StringFlag{Name: "streaming-duration"},
-					&cli.BoolFlag{Name: "no-cache"},
+					&cli.StringFlag{Name: "saveAsKind", Usage: "Save the query as this kind (query parameter saveAsKind)"},
+					&cli.StringFlag{Name: "streaming-duration", Usage: "Streaming duration (query parameter streaming-duration)"},
+					&cli.BoolFlag{Name: "no-cache", Usage: "Disable result cache"},
 				},
 				Action: func(c *cli.Context) error {
 					body, err := readBody(c, "body")

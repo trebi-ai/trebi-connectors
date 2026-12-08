@@ -71,7 +71,7 @@ func datasetsFieldsCommand() *cli.Command {
 			{
 				Name:  "list",
 				Usage: "List fields for a dataset",
-				Flags: []cli.Flag{&cli.StringFlag{Name: "dataset", Required: true}},
+				Flags: []cli.Flag{&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"}},
 				Action: func(c *cli.Context) error {
 					cl, err := newClient(c)
 					if err != nil {
@@ -88,8 +88,8 @@ func datasetsFieldsCommand() *cli.Command {
 				Name:  "get",
 				Usage: "Get a single field",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
-					&cli.StringFlag{Name: "field", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
+					&cli.StringFlag{Name: "field", Required: true, Usage: "Field name"},
 				},
 				Action: func(c *cli.Context) error {
 					cl, err := newClient(c)
@@ -108,8 +108,8 @@ func datasetsFieldsCommand() *cli.Command {
 				Name:  "update",
 				Usage: "Update a field's metadata",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
-					&cli.StringFlag{Name: "field", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
+					&cli.StringFlag{Name: "field", Required: true, Usage: "Field name"},
 					bodyFlag(),
 				},
 				Action: func(c *cli.Context) error {
@@ -141,7 +141,7 @@ func datasetsMapFieldsCommand() *cli.Command {
 			{
 				Name:  "list",
 				Usage: "List map fields",
-				Flags: []cli.Flag{&cli.StringFlag{Name: "dataset", Required: true}},
+				Flags: []cli.Flag{&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"}},
 				Action: func(c *cli.Context) error {
 					cl, err := newClient(c)
 					if err != nil {
@@ -158,7 +158,7 @@ func datasetsMapFieldsCommand() *cli.Command {
 				Name:  "create",
 				Usage: "Create a map field",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
 					bodyFlag(),
 				},
 				Action: func(c *cli.Context) error {
@@ -181,7 +181,7 @@ func datasetsMapFieldsCommand() *cli.Command {
 				Name:  "update",
 				Usage: "Replace map fields for a dataset",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
 					bodyFlag(),
 				},
 				Action: func(c *cli.Context) error {
@@ -204,8 +204,8 @@ func datasetsMapFieldsCommand() *cli.Command {
 				Name:  "delete",
 				Usage: "Delete a map field",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "dataset", Required: true},
-					&cli.StringFlag{Name: "name", Required: true},
+					&cli.StringFlag{Name: "dataset", Required: true, Usage: "Dataset name"},
+					&cli.StringFlag{Name: "name", Required: true, Usage: "Map field name"},
 				},
 				Action: func(c *cli.Context) error {
 					cl, err := newClient(c)

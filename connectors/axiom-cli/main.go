@@ -23,7 +23,14 @@ func init() {
 
 func main() {
 	sdk.SetDefaultLogger(nil)
-	app := &cli.App{
+	if err := newApp().Run(os.Args); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func newApp() *cli.App {
+	return &cli.App{
 		Name:    "axiom-cli",
 		Usage:   "Query and inspect Axiom (axiom.co) via its REST API",
 		Version: version,
@@ -67,11 +74,7 @@ func main() {
 			cmd.GroupsCommand(),
 			cmd.RolesCommand(),
 			cmd.ServeCommand(version),
+			cmd.SkillsCommand(),
 		},
-	}
-
-	if err := app.Run(os.Args); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
 	}
 }

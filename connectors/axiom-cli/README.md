@@ -1,6 +1,6 @@
 # axiom-cli
 
-A small Go CLI that wraps the [Axiom REST API](https://axiom.co/docs/restapi/introduction). All output is JSON; pipe into `jq` for further processing. Its `serve` command is the Trebi adapter that polls the monitor history. The catalog entry `catalog/axiom` uses it. The skill is `catalog/axiom/skill/SKILL.md`.
+A small Go CLI that wraps the [Axiom REST API](https://axiom.co/docs/restapi/introduction). All output is JSON; pipe into `jq` for further processing. Its `serve` command is the Trebi adapter that polls the monitor history. The catalog entry `catalog/axiom` uses it. The skill is in `catalog/axiom/skill/`. `axiom-cli skills` prints it, and `axiom-cli skills commands` shows each command. It needs no token.
 
 ## Build
 
@@ -42,18 +42,19 @@ Personal access tokens (`xapt-...`) also need an org id, supplied via `--org-id`
 ./axiom-cli datasets fields list --dataset my-dataset
 
 # APL query
-./axiom-cli query apl 'my-dataset | summarize count() by bin(_time, 1h)' \
-    --start 2026-05-05T00:00:00Z --end 2026-05-06T00:00:00Z
+# Flags go before the query: the CLI ignores a flag after it.
+./axiom-cli query apl --start 2026-05-05T00:00:00Z --end 2026-05-06T00:00:00Z \
+    'my-dataset | summarize count() by bin(_time, 1h)'
 
 # Legacy structured query (body pass-through)
 ./axiom-cli query legacy --dataset my-dataset --body @query.json
 
 # Ingest from stdin (auto-detected JSON)
 echo '{"_time":"2026-05-06T00:00:00Z","level":"info","msg":"hello"}' \
-    | ./axiom-cli ingest my-dataset --file -
+    | ./axiom-cli ingest --file - my-dataset
 
 # Ingest NDJSON file
-./axiom-cli ingest my-dataset --file events.ndjson
+./axiom-cli ingest --file events.ndjson my-dataset
 
 # Monitors and history
 ./axiom-cli monitors list
