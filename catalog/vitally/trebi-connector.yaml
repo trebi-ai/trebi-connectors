@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: vitally
 title: "Vitally"
 description: "Read and change accounts, users, notes, tasks, and projects in Vitally."
-version: 0.2.0
+version: 0.3.0
 publisher: trebi
 setup:
   login:

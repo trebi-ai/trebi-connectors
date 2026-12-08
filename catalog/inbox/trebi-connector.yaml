@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: inbox
 title: "Agentic Inbox"
 description: "Read, send, and organize email in a self-hosted Agentic Inbox."
-version: 0.2.1
+version: 0.3.0
 publisher: trebi
 setup:
   login:

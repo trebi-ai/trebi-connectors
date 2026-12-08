@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: data-for-seo
 title: "DataForSEO"
 description: "Get search results, keyword data, backlinks, and site audits from DataForSEO."
-version: 0.2.0
+version: 0.3.0
 publisher: trebi
 setup:
   login:
