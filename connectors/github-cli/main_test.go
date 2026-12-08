@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/trebi-ai/trebi-connectors/connectors/github-cli/cmd"
 )
 
 // build makes the archive layout in a new folder: github-cli, its copies
@@ -95,5 +97,113 @@ func TestProgramNames(t *testing.T) {
 	}
 	if !errors.As(err, &ee) || ee.ExitCode() != 2 || json.Unmarshal(stderr.Bytes(), &line) != nil || line.Error != "query is required" {
 		t.Fatalf("github-op search with no query: %v %q", err, stderr.String())
+	}
+}
+
+// skillsEnv clears the token and mode env, and sets HOME to a temp folder
+// with a config file that is not JSON.
+func skillsEnv(t *testing.T) {
+	t.Helper()
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "GITHUB_TOKEN", "GH_TOKEN"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	dir := filepath.Join(h, ".cli-tools", "github-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runApp runs the app in this process and returns what it prints.
+func runApp(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	app := newApp()
+	var out bytes.Buffer
+	app.Writer, app.ErrWriter = &out, &out
+	err := app.Run(append([]string{"github-cli"}, args...))
+	return out.String(), err
+}
+
+func TestSkills(t *testing.T) {
+	skillsEnv(t)
+	if _, err := runApp(t, "whoami"); err == nil {
+		t.Fatal("whoami must fail with a bad config file")
+	}
+
+	// A gh login in Trebi mode: the root Before would run gh auth token.
+	bin, state := t.TempDir(), t.TempDir()
+	ran := filepath.Join(t.TempDir(), "gh-ran")
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\ntouch "+ran+"\necho tok\n"), 0o755); err != nil { //nolint:gosec // a program
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "auth.json"), []byte(`{"source":"gh"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TREBI_STATE_DIR", state)
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "events"},
+		{"skills", "operations"},
+		{"skills", "commands"},
+		{"skills", "commands", "repos", "list"},
+	} {
+		out, err := runApp(t, args...)
+		if err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("skills ran gh")
+	}
+
+	os.Unsetenv("TREBI_STATE_DIR") //nolint:errcheck // t.Setenv restores it
+	out, err := runApp(t, "skills")
+	if err != nil || !strings.Contains(out, "run `github-cli skills events`") || !strings.Contains(out, "github-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer: %v\n%s", err, out)
+	}
+	out, err = runApp(t, "skills", "commands", "repos")
+	if err != nil || !strings.Contains(out, "list") {
+		t.Fatalf("skills commands repos must list list: %v\n%s", err, out)
+	}
+	if _, err := runApp(t, "skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := cmd.NewSkill(newApp()).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	skillsEnv(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	out, err := runApp(t, "skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "--token") || strings.Contains(out, "config.json") {
+		t.Errorf("skills has standalone text:\n%s", out)
+	}
+	out, err = runApp(t, "skills", "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"--token", "`serve`", "`skills`"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills commands has %q:\n%s", s, out)
+		}
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
 	}
 }

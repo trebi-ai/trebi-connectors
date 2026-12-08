@@ -50,43 +50,34 @@ Trebi refuses these gh commands in a run, and gh stops with exit code 2:
 
 When the connection has no login, gh stops with exit code 4 and the message "GitHub is not logged in. Log in on the GitHub connection in Trebi." Tell the user to log in on the GitHub connection.
 
-## github-cli commands
+## Check the login and find repositories
 
-Add `--json` (or `-j`) before the command for JSON output.
+`github-cli` shows the account of the login, the repositories, their recent events, and their webhooks. Put `--json` (or `-j`) before the command for JSON output.
 
-| Command | What it does |
-|---|---|
-| `github-cli whoami` | Show the account of the login, its name, and its scopes. |
-| `github-cli repos list [--limit 30]` | List the repositories of the account, newest push first, with the admin access. |
-| `github-cli events list <owner/repo>` | List the recent events of a repository. |
-| `github-cli hooks list <owner/repo>` | List the webhooks of a repository. You must be an admin of it. |
-| `github-cli op <name>` | Run one operation with JSON on stdin (see "Operations"). |
-| `github-cli serve [--sandbox]` | Serve the `trebi-connector/1` protocol for Trebi. `--sandbox` uses a fake GitHub in the same process. |
-| `github-cli --version` | Show the version. |
+```bash
+github-cli whoami
+github-cli repos list --limit 10
+github-cli --json repos list
+github-cli events list octo/app
+github-cli hooks list octo/app
+```
+
+- `whoami` shows the account of the login, its name, and its scopes. Trebi runs it to test a pasted token.
+- `repos list` lists the repositories of the account, newest push first, with the admin access. The default `--limit` is 30.
+- `events list <owner/repo>` lists the recent events of a repository.
+- `hooks list <owner/repo>` lists the webhooks of a repository. You must be an admin of it.
+
+Run `github-cli skills commands` to see all commands, and add a command path to see its flags, for example `github-cli skills commands repos list`.
 
 ## Operations
 
-The assistant and jobs can call these operations of the connection. Each one takes a JSON object and gives a JSON object. An error gives `{"error": "...", "status": <GitHub status>}`. Exit code 2 is a bad input, and exit code 1 is a GitHub error.
+The connection has eight operations: `search`, `get`, and `my_work` only read; `comment`, `create_issue`, `review_pr`, `merge_pr`, and `rerun_workflow` change data, and Trebi asks the user before each call. Each one takes a JSON object on stdin and gives a JSON object. For the inputs and the errors, read [operations](references/operations.md).
 
-These three only read. They are on by default:
-
-| Operation | What it does | Input |
-|---|---|---|
-| `search` | Find issues and pull requests with the GitHub search words. The most recently changed comes first. | `query` (required), `limit` (1 to 50, default 20) |
-| `get` | Read one issue or pull request with its last comments. A pull request also has its branches, reviews, and checks. A long body is cut at 8 KiB and has `truncated: true`. | `repository`, `number` (both required), `comments` (0 to 50, default 10) |
-| `my_work` | List `review_requested`, `assigned`, and `my_pull_requests`. Each of your pull requests has `checks` and `review_decision`. | `limit` (1 to 50 for each list, default 20) |
-
-These five change data. Trebi asks the user before each call:
-
-| Operation | What it does | Input |
-|---|---|---|
-| `comment` | Add a comment to an issue or a pull request. | `repository`, `number`, `body` (all required) |
-| `create_issue` | Open an issue. | `repository`, `title` (required), `body`, `labels`, `assignees` |
-| `review_pr` | Approve, ask for changes, or comment. | `repository`, `number`, `verdict` (`approve`, `request_changes`, or `comment`; all required), `body` (required for `request_changes` and `comment`) |
-| `merge_pr` | Merge a pull request. | `repository`, `number` (required), `method` (`merge`, `squash`, or `rebase`; default `squash`), `delete_branch` (default false) |
-| `rerun_workflow` | Run a workflow run again. | `repository`, `run_id` (required), `failed_only` (default true) |
-
-`merge_pr` with `delete_branch` deletes only a branch of the same repository that is not its main branch. GitHub refuses an approval of your own pull request.
+```bash
+echo '{"query":"repo:octo/app is:pr is:open review-requested:@me"}' | github-cli op search
+echo '{"repository":"octo/app","number":42}' | github-cli op get
+echo '{}' | github-cli op my_work
+```
 
 ## Login
 
@@ -96,67 +87,20 @@ The connection has three login methods:
 2. "Sign in with GitHub": the user types a code on a GitHub page. Trebi keeps the token in the state folder of the connection. It asks for the scopes `repo`, `read:org`, and `admin:repo_hook`.
 3. "Paste a token": the input "Personal access token" (`GITHUB_TOKEN`). Trebi tests it with `github-cli whoami`. A classic token needs the scopes `repo`, `read:org`, and `admin:repo_hook`. A fine-grained token also works, but it gives no "your activity" events.
 
-The token input wins over the other two. The `--token` flag fails with "Trebi sets this value".
+The token input wins over the other two.
 
 An organization can limit the access of OAuth apps. When a repository of an organization is missing or gives 404 after "Sign in with GitHub", the organization did not approve the Trebi app. The user can ask for access on GitHub (Settings, Applications, Authorized OAuth Apps, Trebi), and an owner approves it in the organization settings (Third-party access). Or use another login method.
 
-On its own, outside Trebi, the order is: the `--token` flag, the `GITHUB_TOKEN` env, the `GH_TOKEN` env, then `~/.cli-tools/github-cli/config.json` (`{"token": "ghp_…"}`). Outside Trebi, `gh` of this connector is the normal gh with no change.
+<!-- standalone -->
+
+On its own, outside Trebi, the order is: the `--token` flag, the `GITHUB_TOKEN` env, the `GH_TOKEN` env, then `~/.cli-tools/github-cli/config.json` (`{"token": "ghp_…"}`). Outside Trebi, `gh` of this connector is the normal gh with no change. In Trebi, the `--token` flag fails with "Trebi sets this value".
+
+<!-- /standalone -->
 
 ## Events
 
-The room of each event is the repository, for example `octo/app`. The thread of an issue, a pull request, or a discussion event is its number. `sender.id` is the GitHub login, `sender.bot` is true for a bot account, and `sender.self` is true for the account of the login. Every `data` has `repository`. Most also have `action`, `url`, and `author`. `raw` has the full GitHub payload when it is smaller than 64 KiB.
+The room of each event is the repository, for example `octo/app`. Watch a repository in the connection to get its events: `push`, `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issues`, `issue_comment`, `release`, `workflow_run`, `create`, `delete`, `check_suite`, `status`, `deployment_status`, `discussion`, and `discussion_comment`.
 
-### Repository events
+"Your activity" events come for all repositories and need no watch: `review_requested`, `mention`, `assigned`, `ci_activity`, and `activity`.
 
-Watch a repository in the connection to get these events. Each watch has a mode:
-
-- Live: Trebi adds a webhook to the repository, and GitHub sends each change at once. This mode needs Trebi Cloud and a login that is an admin of the repository and can add webhooks.
-- Check every minute: Trebi reads the repository events every minute or more. This mode is for a repository that you can only read, a login that cannot add webhooks, or no Trebi Cloud. The watch shows why it uses this mode.
-
-| Type | When | `data` also has |
-|---|---|---|
-| `push` | Commits pushed to a branch | `branch`, `ref`, `head`, `commits` |
-| `pull_request` | A pull request opened, changed, or closed | `number`, `title`, `state`, `merged`, `draft`, `base`, `head` |
-| `pull_request_review` | A review on a pull request | `number`, `title`, `state`, `body` |
-| `pull_request_review_comment` | A comment on a line of a pull request | `number`, `title`, `body`, `path`, `line` |
-| `issues` | An issue opened, changed, or closed | `number`, `title`, `state`, `labels` |
-| `issue_comment` | A comment on an issue or a pull request | `number`, `title`, `body`, `is_pull_request` |
-| `release` | A release published or changed | `tag`, `name`, `prerelease` |
-| `workflow_run` | An Actions workflow run that starts or ends | `run_id`, `name`, `status`, `conclusion`, `branch` |
-| `create` | A branch or a tag created | `ref`, `ref_type` |
-| `delete` | A branch or a tag deleted | `ref`, `ref_type` |
-| `check_suite` | Checks on a commit end, for example CI from another service | `suite_id`, `app`, `status`, `conclusion`, `branch`, `head`, `number` |
-| `status` | A commit status from another service | `sha`, `state`, `context`, `description`, `branches` |
-| `deployment_status` | A deployment that starts, succeeds, or fails | `deployment_id`, `environment`, `state`, `description`, `ref`, `sha` |
-| `discussion` | A discussion opened, changed, or answered | `number`, `title`, `category`, `state`, `answer_url` |
-| `discussion_comment` | A comment on a discussion | `number`, `title`, `category`, `body` |
-
-`check_suite`, `status`, `deployment_status`, `discussion`, and `discussion_comment` come only in the live mode. A watch that checks every minute never sends them. In that mode, `workflow_run` comes from a check of the Actions runs.
-
-A switch between the two modes can send one change two times with a different event id. A webhook event id is the GitHub delivery id, and a checked event id starts with `poll:`. A job that must act one time for each change can check the number and the `updated_at` in `raw`.
-
-### Your activity
-
-These events come from the GitHub notifications of the login, for all repositories. They need no watch. Trebi checks them every minute or more, as GitHub asks.
-
-| Type | When |
-|---|---|
-| `review_requested` | Someone asks for your review on a pull request |
-| `mention` | Someone mentions you or your team (`data.reason` is `mention` or `team_mention`) |
-| `assigned` | Someone assigns an issue or a pull request to you |
-| `ci_activity` | A workflow run that you started ends |
-| `activity` | Other activity on a thread you follow (`data.reason` tells why) |
-
-`data` has `reason`, `subject_type`, `title`, `url`, `number` (when the thread has one), `thread_id`, and `updated_at`. The sender is the author of the newest comment, or else the author of the issue or the pull request. Trebi does not mark the notifications as read.
-
-A fine-grained token cannot read notifications. The connection then stays connected with the message "Your activity needs the GitHub login, not a fine-grained token.", and it sends no "your activity" events.
-
-## Examples
-
-```bash
-github-cli whoami
-github-cli repos list --limit 10
-echo '{"query":"repo:octo/app is:pr is:open review-requested:@me"}' | github-cli op search
-echo '{"repository":"octo/app","number":42}' | github-cli op get
-echo '{}' | github-cli op my_work
-```
+For the watch modes and the data of each type, read [events](references/events.md).

@@ -40,6 +40,9 @@ func newApp() *cli.App {
 			&cli.BoolFlag{Name: "json", Aliases: []string{"j"}, Usage: "output as JSON"},
 		},
 		Before: func(c *cli.Context) error {
+			if c.Args().First() == "skills" {
+				return nil
+			}
 			resolve := config.Resolve
 			if c.Args().First() == "serve" {
 				resolve = config.ResolveStored
@@ -59,6 +62,7 @@ func newApp() *cli.App {
 			cmd.WhoamiCommand(),
 			cmd.OpCommand(),
 			cmd.ServeCommand(version, clientID),
+			cmd.SkillsCommand(),
 		},
 		Metadata: map[string]any{},
 	}

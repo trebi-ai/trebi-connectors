@@ -28,6 +28,8 @@ github-cli repos list
 github-cli --json events list octo/app
 github-cli hooks list octo/app
 echo '{"query":"is:pr is:open review-requested:@me"}' | github-cli op search
+github-cli skills                    # the skill and its topics; needs no token
+github-cli skills commands repos     # one level of the command reference
 github-cli --version
 ```
 
@@ -73,4 +75,4 @@ The adapter keeps the webhooks that it made in `github-hooks.json` in the state 
 scripts/validate.sh --conformance github
 ```
 
-The skill for agents is `catalog/github/skill/SKILL.md`.
+The skill for agents is in `catalog/github/skill/`. `github-cli skills` prints it, and `go generate ./internal/skill` copies it into the program.
