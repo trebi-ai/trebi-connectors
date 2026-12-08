@@ -228,6 +228,19 @@ func TestAdapterRequests(t *testing.T) {
 	if opened.Room.ID != "5511988887777@s.whatsapp.net" {
 		t.Fatalf("open: %+v", opened)
 	}
+	lid := types.JID{User: "140252375167040", Server: types.HiddenUserServer}
+	f.AddLID(lid, peer)
+	for user, want := range map[string]string{
+		"140252375167040:25@lid": peer.String(),
+		"140252375167099@lid":    "140252375167099@lid",
+	} {
+		if err := c.Call(sdk.MethodRoomsOpen, sdk.RoomOpenParams{User: user}, &opened); err != nil || opened.Room.ID != want {
+			t.Fatalf("open %s: %+v %v", user, opened, err)
+		}
+	}
+	if err := c.Call(sdk.MethodRoomsOpen, sdk.RoomOpenParams{User: group.String()}, &opened); sdk.CodeOf(err) != sdk.CodeInvalid {
+		t.Fatalf("open group: %v", err)
+	}
 
 	err := c.Call(sdk.MethodMessagesSeen, sdk.SeenParams{Room: peer.String(), MessageID: "nope"}, nil)
 	if sdk.CodeOf(err) != sdk.CodeNotFound {

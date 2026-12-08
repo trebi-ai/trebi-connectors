@@ -803,7 +803,8 @@ func chatRoom(c store.Chat) sdk.Room {
 	return r
 }
 
-// OpenRoom returns the DM room of a phone number or a user JID.
+// OpenRoom returns the DM room of a phone number, a user JID, or a LID. A
+// LID with a known phone JID opens the room of that phone JID.
 func (d *Adapter) OpenRoom(ctx context.Context, user string) (sdk.Room, error) {
 	if !strings.Contains(user, "@") {
 		user = strings.Map(func(r rune) rune {
@@ -814,10 +815,13 @@ func (d *Adapter) OpenRoom(ctx context.Context, user string) (sdk.Room, error) {
 		}, user)
 	}
 	jid, err := wa.ParseUserOrJID(user)
-	if err != nil || user == "" || jid.Server != types.DefaultUserServer {
-		return sdk.Room{}, sdk.Invalid("user must be a phone number or a user JID")
+	if err != nil || user == "" || (jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer) {
+		return sdk.Room{}, sdk.Invalid("user must be a phone number, a user JID, or a LID")
 	}
 	jid = jid.ToNonAD()
+	if pn, err := d.app.wa.PNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
+		jid = pn
+	}
 	name := d.app.wa.ResolveChatName(ctx, jid, "")
 	if err := d.app.db.UpsertChat(jid.String(), "dm", name, time.Time{}); err != nil {
 		return sdk.Room{}, err
