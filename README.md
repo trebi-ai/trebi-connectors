@@ -16,7 +16,7 @@ Connectors for [Trebi](https://github.com/trebi-ai/trebi) that live outside the 
 ## Add or change a catalog entry
 
 1. Add or edit `catalog/<name>/trebi-connector.yaml`. The folder name is the `name` field.
-2. Put the skill in `catalog/<name>/skill/`: `SKILL.md` and optional `references/*.md`. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs.
+2. Put the skill in `catalog/<name>/skill/`: `SKILL.md` and optional `references/*.md`. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it is missing or differs.
 3. Bump `version` for each change. A published version is immutable.
 4. Run `scripts/validate.sh`. Add `--conformance` to run `trebi connector conformance --manifest catalog/<name>` on each entry. It needs a `trebi` with that command on `PATH`.
 

@@ -196,11 +196,6 @@ func validate(ctx context.Context, entries []*Entry, schemaPath string, shared S
 	for _, e := range entries {
 		var errs []error
 		for _, err := range append(e.Validate(schema), shared.Check(e)...) {
-			var warn Warning
-			if errors.As(err, &warn) {
-				fmt.Fprintf(w, "warn %s: %v\n", e.Name(), err)
-				continue
-			}
 			errs = append(errs, err)
 			fmt.Fprintf(w, "FAIL %s: %v\n", e.Name(), err)
 		}

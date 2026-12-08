@@ -116,7 +116,7 @@ Each item of `setup.inputs` is one value that the user gives when they add a con
 
 ### The skill
 
-The skill teaches an agent to do tasks with the connector. Trebi puts the whole `skill/` folder in the run when a job names the connection. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs.
+The skill teaches an agent to do tasks with the connector. Trebi puts the whole `skill/` folder in the run when a job names the connection. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it is missing or differs.
 
 The folder has a short guide and optional topics:
 
@@ -366,7 +366,7 @@ These tests must pass before a merge. They need no account and no secret:
 
 - `scripts/validate.sh <name>` checks the manifest, the skill, and the schemas.
 - The unit tests of a program in `connectors/` run each command against the fake system of the program.
-- `scripts/validate.sh --skills <name>` builds the program and checks `<bin> skills`: the contract of the command, the examples of the guide against the command tree, the usage of each command and flag, and the Trebi surface in the guide. It needs no `trebi`. Until each program has a `skills` command, a program with no `skills` command and a skill over the size budget give a `warn` row.
+- `scripts/validate.sh --skills <name>` builds the program and checks `<bin> skills`: the contract of the command, the examples of the guide against the command tree, the usage of each command and flag, and the Trebi surface in the guide. It needs no `trebi`. A program with no `skills` command fails.
 - `scripts/validate.sh --conformance <name>` runs `serve --sandbox` against the same fake system.
 
 The fake system is the contract of the program. Make it behave like the real system: the same paths, the same payload forms, and the same errors.

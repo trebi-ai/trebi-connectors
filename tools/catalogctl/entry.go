@@ -274,17 +274,9 @@ func (e *Entry) Name() string { return filepath.Base(e.Dir) }
 
 // Validate checks the entry against the schema and the rules the schema
 // cannot express. It returns every problem it finds.
-// A Warning in the result is a rule that does not fail yet.
 func (e *Entry) Validate(schema *jsonschema.Resolved) []error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	warn := func(format string, args ...any) {
-		if skillsStrictFn() {
-			add(format, args...)
-			return
-		}
-		errs = append(errs, Warning{Msg: fmt.Sprintf(format, args...)})
-	}
 	m := e.Manifest
 	if err := schema.Validate(e.doc); err != nil {
 		add("schema: %v", err)
@@ -334,7 +326,7 @@ func (e *Entry) Validate(schema *jsonschema.Resolved) []error {
 			}
 		}
 	}
-	e.checkSkill(add, warn)
+	e.checkSkill(add)
 	e.checkSkillCopy(add)
 	e.checkTree(add)
 	return errs
@@ -386,18 +378,6 @@ var (
 	schemeRE       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
-// skillsStrict makes "no skills command" and the size budgets fail. Until
-// then they are a Warning.
-const skillsStrict = false
-
-// skillsStrictFn is a test hook.
-var skillsStrictFn = func() bool { return skillsStrict }
-
-// Warning is a problem of a rule that does not fail yet.
-type Warning struct{ Msg string }
-
-func (w Warning) Error() string { return w.Msg }
-
 // GuideFile is one Markdown file of the skill folder.
 type GuideFile struct {
 	Rel  string // SKILL.md or references/<topic>.md
@@ -435,7 +415,7 @@ func (e *Entry) Guide() ([]GuideFile, error) {
 
 // checkSkill checks the skill folder: the frontmatter of SKILL.md, the
 // topic layout, the topic frontmatter, the relative links, and the sizes.
-func (e *Entry) checkSkill(add, warn func(string, ...any)) {
+func (e *Entry) checkSkill(add func(string, ...any)) {
 	sd := e.Manifest.SkillDir()
 	rel := filepath.Join(sd, "SKILL.md")
 	data, err := os.ReadFile(filepath.Join(e.Dir, rel))
@@ -454,7 +434,7 @@ func (e *Entry) checkSkill(add, warn func(string, ...any)) {
 		}
 	}
 	if len(data) > maxGuideSize {
-		warn("skill: %s is %d bytes; the limit is %d", rel, len(data), maxGuideSize)
+		add("skill: %s is %d bytes; the limit is %d", rel, len(data), maxGuideSize)
 	}
 
 	dir := filepath.Join(e.Dir, sd)
@@ -510,7 +490,7 @@ func (e *Entry) checkSkill(add, warn func(string, ...any)) {
 		valid = append(valid, t)
 		checkTopicFrontmatter(add, trel, data)
 		if len(data) > maxTopicSize {
-			warn("skill: %s is %d bytes; the limit is %d", trel, len(data), maxTopicSize)
+			add("skill: %s is %d bytes; the limit is %d", trel, len(data), maxTopicSize)
 		}
 	}
 
@@ -656,17 +636,12 @@ func splitCodeSpans(line string) (text string, spans []string) {
 	return b.String(), spans
 }
 
-// legacySkillCopy is the one-file copy of the skill in the source folder of
-// a program with a skill command. Remove it when each program has a skills
-// command.
-const legacySkillCopy = "internal/skill/SKILL.md"
-
 // SkillCopyDir is the copy of the skill folder in the source folder of a
-// program with a skills command. go:embed cannot read the entry folder.
+// catalog-built program. go:embed cannot read the entry folder.
 const SkillCopyDir = "internal/skill/files"
 
-// checkSkillCopy checks that a skill copy in the source folder is
-// byte-identical to the skill folder of the entry. No copy is not an error.
+// checkSkillCopy checks that the source folder of a catalog-built program
+// has a skill copy that is byte-identical to the skill folder of the entry.
 func (e *Entry) checkSkillCopy(add func(string, ...any)) {
 	bin := e.Manifest.CatalogBin()
 	if bin == "" {
@@ -674,30 +649,16 @@ func (e *Entry) checkSkillCopy(add func(string, ...any)) {
 	}
 	sd := e.Manifest.SkillDir()
 	copyDir := filepath.Join(e.SourceDir(), SkillCopyDir)
-	if st, err := os.Stat(copyDir); err == nil && st.IsDir() {
-		diff, err := DiffDirs(copyDir, filepath.Join(e.Dir, sd))
-		switch {
-		case err != nil:
-			add("skill: %v", err)
-		case diff != "":
-			add("skill: connectors/%s/%s differs from %s/ (%s); run go generate ./internal/skill in connectors/%s", bin, SkillCopyDir, sd, diff, bin)
-		}
+	if st, err := os.Stat(copyDir); err != nil || !st.IsDir() {
+		add("skill: connectors/%s/%s is missing; run go generate ./internal/skill", bin, SkillCopyDir)
 		return
 	}
-	got, err := os.ReadFile(filepath.Join(e.SourceDir(), legacySkillCopy))
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
+	diff, err := DiffDirs(copyDir, filepath.Join(e.Dir, sd))
+	switch {
+	case err != nil:
 		add("skill: %v", err)
-		return
-	}
-	want, err := os.ReadFile(filepath.Join(e.Dir, sd, "SKILL.md"))
-	if err != nil {
-		return // checkSkill reports a missing skill
-	}
-	if !bytes.Equal(got, want) {
-		add("skill: connectors/%s/%s differs from %s/SKILL.md; run go generate ./internal/skill in connectors/%s", bin, legacySkillCopy, sd, bin)
+	case diff != "":
+		add("skill: connectors/%s/%s differs from %s/ (%s); run go generate ./internal/skill in connectors/%s", bin, SkillCopyDir, sd, diff, bin)
 	}
 }
 

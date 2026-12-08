@@ -499,10 +499,7 @@ func RunContract(ctx context.Context, prog, skillDir, tmp string) (SkillsDoc, []
 		err2 = json.Unmarshal([]byte(jsonOut), &doc)
 	}
 	if !ok1 && err2 != nil && !strings.Contains(out+stderr, "skills commands") {
-		if skillsStrictFn() {
-			return SkillsDoc{}, []error{errors.New(noSkillsCommand)}
-		}
-		return SkillsDoc{}, []error{Warning{Msg: noSkillsCommand}}
+		return SkillsDoc{}, []error{errors.New(noSkillsCommand)}
 	}
 	switch {
 	case err1 != nil:
@@ -574,20 +571,13 @@ func RunContract(ctx context.Context, prog, skillDir, tmp string) (SkillsDoc, []
 func checkSkills(ctx context.Context, e *Entry, binDir string, w io.Writer) (fails int) {
 	name, bin := e.Name(), e.Manifest.CatalogBin()
 	report := func(check string, errs []error) {
-		bad := 0
 		for _, err := range errs {
-			var warn Warning
-			if errors.As(err, &warn) {
-				fmt.Fprintf(w, "warn %s: skills: %v\n", name, err)
-				continue
-			}
 			fmt.Fprintf(w, "FAIL %s: skills %s: %v\n", name, check, err)
-			bad++
 		}
-		if bad == 0 && len(errs) == 0 {
+		if len(errs) == 0 {
 			fmt.Fprintf(w, "ok   %s skills %s\n", name, check)
 		}
-		fails += bad
+		fails += len(errs)
 	}
 	prog := filepath.Join(binDir, bin)
 	if st, err := os.Stat(prog); err != nil || !st.Mode().IsRegular() {

@@ -30,7 +30,7 @@ Each `go.mod` and `go.work` pin Go with the line `toolchain go1.26.5`. In worksp
 ## Rules for a catalog entry
 
 - The folder name is the `name` field of the manifest.
-- `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs.
+- `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it is missing or differs.
 - Bump `version` for each change to the entry or to its program. A published version is immutable.
 - A required input has a `label`. The label is the name that the user sees, not an env var name.
 - Run `scripts/validate.sh` before a PR. For an entry with a program, also run `scripts/validate.sh --conformance <name>`.

@@ -160,7 +160,7 @@ func TestValidate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			errs, _ := splitWarnings(e.Validate(schema))
+			errs := errors.Join(e.Validate(schema)...)
 			switch {
 			case tc.want == "" && errs != nil:
 				t.Fatalf("want no error, got %v", errs)
@@ -174,27 +174,26 @@ func TestValidate(t *testing.T) {
 	const guide = goodSkill + "See [a](references/a.md).\n"
 	const topicA = "---\ndescription: Topic a.\n---\nBack to [the guide](../SKILL.md#top).\n"
 	for _, tc := range []struct {
-		name     string
-		files    map[string]string
-		want     string
-		wantWarn string
+		name  string
+		files map[string]string
+		want  string
 	}{
-		{"topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA}, "", ""},
-		{"no topic description", map[string]string{"SKILL.md": guide, "references/a.md": "---\nname: a\n---\nA.\n"}, "references/a.md: frontmatter needs a one-line description", ""},
-		{"block description", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: >\n  Topic a.\n---\nA.\n"}, "one-line description", ""},
-		{"bad standalone", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: A.\nstandalone: yes please\n---\n"}, "standalone must be true or false", ""},
-		{"reserved name", map[string]string{"SKILL.md": goodSkill + "[c](references/commands.md)\n", "references/commands.md": topicA}, `"commands" is a reserved name`, ""},
-		{"bad topic name", map[string]string{"SKILL.md": goodSkill + "[c](references/Big_Topic.md)\n", "references/Big_Topic.md": topicA}, "the topic name must match", ""},
-		{"nested topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA, "references/a/b.md": topicA}, "skill/references/a/b.md: only SKILL.md and references/*.md are allowed", ""},
-		{"extra file", map[string]string{"SKILL.md": goodSkill, "notes.txt": "x"}, "skill/notes.txt: only SKILL.md", ""},
-		{"dot file", map[string]string{"SKILL.md": goodSkill, ".DS_Store": "x"}, "", ""},
-		{"broken link", map[string]string{"SKILL.md": goodSkill + "\nSee [x](references/none.md).\n"}, "skill/SKILL.md:7: the link references/none.md points to no file", ""},
-		{"link outside", map[string]string{"SKILL.md": goodSkill + "See [x](../trebi-connector.yaml).\n"}, "points outside the skill folder", ""},
-		{"link in code", map[string]string{"SKILL.md": goodSkill + "`[x](none.md)`\n```\n[x](none.md)\n```\n[web](https://example.com) [top](#top)\n"}, "", ""},
-		{"topic with no link", map[string]string{"SKILL.md": goodSkill, "references/a.md": topicA}, "skill/references/a.md has no link from SKILL.md", ""},
-		{"too many topics", manyTopics(11), "11 topics; the limit is 10", ""},
-		{"large guide", map[string]string{"SKILL.md": goodSkill + strings.Repeat("x", 9000)}, "", "skill/SKILL.md is 9056 bytes; the limit is 8192"},
-		{"large topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA + strings.Repeat("x", 10240)}, "", "skill/references/a.md is"},
+		{"topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA}, ""},
+		{"no topic description", map[string]string{"SKILL.md": guide, "references/a.md": "---\nname: a\n---\nA.\n"}, "references/a.md: frontmatter needs a one-line description"},
+		{"block description", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: >\n  Topic a.\n---\nA.\n"}, "one-line description"},
+		{"bad standalone", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: A.\nstandalone: yes please\n---\n"}, "standalone must be true or false"},
+		{"reserved name", map[string]string{"SKILL.md": goodSkill + "[c](references/commands.md)\n", "references/commands.md": topicA}, `"commands" is a reserved name`},
+		{"bad topic name", map[string]string{"SKILL.md": goodSkill + "[c](references/Big_Topic.md)\n", "references/Big_Topic.md": topicA}, "the topic name must match"},
+		{"nested topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA, "references/a/b.md": topicA}, "skill/references/a/b.md: only SKILL.md and references/*.md are allowed"},
+		{"extra file", map[string]string{"SKILL.md": goodSkill, "notes.txt": "x"}, "skill/notes.txt: only SKILL.md"},
+		{"dot file", map[string]string{"SKILL.md": goodSkill, ".DS_Store": "x"}, ""},
+		{"broken link", map[string]string{"SKILL.md": goodSkill + "\nSee [x](references/none.md).\n"}, "skill/SKILL.md:7: the link references/none.md points to no file"},
+		{"link outside", map[string]string{"SKILL.md": goodSkill + "See [x](../trebi-connector.yaml).\n"}, "points outside the skill folder"},
+		{"link in code", map[string]string{"SKILL.md": goodSkill + "`[x](none.md)`\n```\n[x](none.md)\n```\n[web](https://example.com) [top](#top)\n"}, ""},
+		{"topic with no link", map[string]string{"SKILL.md": goodSkill, "references/a.md": topicA}, "skill/references/a.md has no link from SKILL.md"},
+		{"too many topics", manyTopics(11), "11 topics; the limit is 10"},
+		{"large guide", map[string]string{"SKILL.md": goodSkill + strings.Repeat("x", 9000)}, "skill/SKILL.md is 9056 bytes; the limit is 8192"},
+		{"large topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA + strings.Repeat("x", 10240)}, "skill/references/a.md is 10308 bytes; the limit is 10240"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := writeEntry(t, t.TempDir(), "demo", goodManifest, "")
@@ -205,33 +204,15 @@ func TestValidate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			errs, warns := splitWarnings(e.Validate(schema))
+			errs := errors.Join(e.Validate(schema)...)
 			switch {
 			case tc.want == "" && errs != nil:
 				t.Fatalf("want no error, got %v", errs)
 			case tc.want != "" && (errs == nil || !strings.Contains(errs.Error(), tc.want)):
 				t.Fatalf("want %q, got %v", tc.want, errs)
-			case tc.wantWarn == "" && warns != nil:
-				t.Fatalf("want no warning, got %v", warns)
-			case tc.wantWarn != "" && (warns == nil || !strings.Contains(warns.Error(), tc.wantWarn)):
-				t.Fatalf("want warning %q, got %v", tc.wantWarn, warns)
 			}
 		})
 	}
-}
-
-// splitWarnings joins the errors and the warnings of Validate apart.
-func splitWarnings(all []error) (errs, warns error) {
-	var e, w []error
-	for _, err := range all {
-		var warn Warning
-		if errors.As(err, &warn) {
-			w = append(w, err)
-		} else {
-			e = append(e, err)
-		}
-	}
-	return errors.Join(e...), errors.Join(w...)
 }
 
 func manyTopics(n int) map[string]string {
@@ -244,25 +225,6 @@ func manyTopics(n int) map[string]string {
 	}
 	files["SKILL.md"] = guide
 	return files
-}
-
-// TestSkillsStrict: with the strict gate, a size budget fails.
-func TestSkillsStrict(t *testing.T) {
-	schema, err := LoadSchema(schemaPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := skillsStrictFn
-	t.Cleanup(func() { skillsStrictFn = old })
-	skillsStrictFn = func() bool { return true }
-	e, err := LoadEntry(writeEntry(t, t.TempDir(), "demo", goodManifest, goodSkill+strings.Repeat("x", 9000)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errs, warns := splitWarnings(e.Validate(schema))
-	if warns != nil || errs == nil || !strings.Contains(errs.Error(), "the limit is 8192") {
-		t.Fatalf("strict: errors %v, warnings %v", errs, warns)
-	}
 }
 
 func TestSnapshotIsDeterministic(t *testing.T) {
@@ -552,27 +514,20 @@ func TestSkillCopy(t *testing.T) {
 	const topic = "---\ndescription: A.\n---\nA.\n"
 	skill := map[string]string{"SKILL.md": guide, "references/a.md": topic}
 	for _, tc := range []struct {
-		name   string
-		legacy string            // the one-file copy
-		copy   map[string]string // the folder copy
-		want   string
+		name string
+		copy map[string]string // the folder copy
+		want string
 	}{
-		{"same bytes", guide, nil, ""},
-		{"other bytes", guide + "More.\n", nil, "connectors/prog-cli/internal/skill/SKILL.md differs from skill/SKILL.md; run go generate ./internal/skill in connectors/prog-cli"},
-		{"no copy", "", nil, ""},
-		{"same folder", "", skill, ""},
-		{"other topic", "", map[string]string{"SKILL.md": guide, "references/a.md": topic + "More.\n"}, "skill: connectors/prog-cli/internal/skill/files differs from skill/ (references/a.md); run go generate ./internal/skill in connectors/prog-cli"},
-		{"missing topic", "", map[string]string{"SKILL.md": guide}, "differs from skill/ (references/a.md)"},
-		{"extra file", "", map[string]string{"SKILL.md": guide, "references/a.md": topic, "references/b.md": topic}, "differs from skill/ (references/b.md)"},
-		{"folder wins", guide + "Old.\n", skill, ""},
+		{"no internal/skill/files", nil, "skill: connectors/prog-cli/internal/skill/files is missing; run go generate ./internal/skill"},
+		{"same folder", skill, ""},
+		{"other topic", map[string]string{"SKILL.md": guide, "references/a.md": topic + "More.\n"}, "skill: connectors/prog-cli/internal/skill/files differs from skill/ (references/a.md); run go generate ./internal/skill in connectors/prog-cli"},
+		{"missing topic", map[string]string{"SKILL.md": guide}, "differs from skill/ (references/a.md)"},
+		{"extra file", map[string]string{"SKILL.md": guide, "references/a.md": topic, "references/b.md": topic}, "differs from skill/ (references/b.md)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeSource(t, root, "prog-cli")
 			src := filepath.Join(root, "connectors", "prog-cli")
-			if tc.legacy != "" {
-				write(t, filepath.Join(src, legacySkillCopy), tc.legacy)
-			}
 			for p, c := range tc.copy {
 				write(t, filepath.Join(src, SkillCopyDir, p), c)
 			}
@@ -582,7 +537,7 @@ func TestSkillCopy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			errs, _ := splitWarnings(e.Validate(schema))
+			errs := errors.Join(e.Validate(schema)...)
 			switch {
 			case tc.want == "" && errs != nil:
 				t.Fatalf("want no error, got %v", errs)

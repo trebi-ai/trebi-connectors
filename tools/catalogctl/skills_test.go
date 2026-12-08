@@ -243,16 +243,8 @@ func TestRunContract(t *testing.T) {
 	t.Run("no skills command", func(t *testing.T) {
 		prog, skillDir := fakeProgram(t, "none")
 		_, errs := RunContract(ctx, prog, skillDir, t.TempDir())
-		var w Warning
-		if len(errs) != 1 || !errors.As(errs[0], &w) || w.Msg != "no skills command" {
-			t.Fatalf("want one warning, got %v", errs)
-		}
-		old := skillsStrictFn
-		t.Cleanup(func() { skillsStrictFn = old })
-		skillsStrictFn = func() bool { return true }
-		_, errs = RunContract(ctx, prog, skillDir, t.TempDir())
-		if len(errs) != 1 || errors.As(errs[0], &w) {
-			t.Fatalf("strict: want one error, got %v", errs)
+		if len(errs) != 1 || errs[0].Error() != "no skills command" {
+			t.Fatalf("want one error, got %v", errs)
 		}
 	})
 }
