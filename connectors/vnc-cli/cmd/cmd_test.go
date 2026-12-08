@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -452,5 +453,84 @@ func TestTLSFlags(t *testing.T) {
 	mustRun(t, "", "-s", addr, "-p", "PW_FOR_TEST", "--tls-insecure-skip-verify", "info")
 	if res := run(t, "", "-s", addr, "--tls-ca-cert", filepath.Join(t.TempDir(), "none.pem"), "info"); res.code() != ExitUsage {
 		t.Fatalf("missing CA file: exit %d (%v)", res.code(), res.err)
+	}
+}
+
+// badHome clears the Trebi env and puts a config file that is not TOML in a
+// temp HOME.
+func badHome(t *testing.T) {
+	t.Helper()
+	home := standalone(t)
+	dir := filepath.Join(home, ".cli-tools", "vnc-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("default = [not toml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkills(t *testing.T) {
+	badHome(t)
+	if res := run(t, "", "info"); res.code() == 0 {
+		t.Fatal("info must fail with a bad config file")
+	}
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "session"},
+		{"skills", "watch"},
+		{"skills", "commands"},
+	} {
+		if res := run(t, "", args...); res.code() != 0 || res.stdout == "" {
+			t.Fatalf("%v: exit %d, %v\n%s", args, res.code(), res.err, res.stdout)
+		}
+	}
+	res := run(t, "", "skills")
+	if !strings.Contains(res.stdout, "run `vnc-cli skills connect`") || !strings.Contains(res.stdout, "vnc-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", res.stdout)
+	}
+	res = run(t, "", "skills", "commands", "expect")
+	if _, inherited, ok := strings.Cut(res.stdout, "## Inherited flags"); res.code() != 0 || !ok || !strings.Contains(inherited, "`--timeout VALUE`") {
+		t.Fatalf("skills commands expect: exit %d\n%s", res.code(), res.stdout)
+	}
+	if res := run(t, "", "skills", "nope"); res.code() == 0 {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := newSkill(NewRunner(strings.NewReader(""), io.Discard, io.Discard).App("test")).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	badHome(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	res := run(t, "", "skills")
+	if res.code() != 0 {
+		t.Fatal(res.err)
+	}
+	for _, s := range []string{"skills session", "-s ADDRESS"} {
+		if strings.Contains(res.stdout, s) {
+			t.Errorf("skills has %q", s)
+		}
+	}
+	res = run(t, "", "skills", "commands")
+	for _, s := range []string{"`session`", "`config`", "`serve`", "--server", "--target", "--user", "--password-env"} {
+		if strings.Contains(res.stdout, s) {
+			t.Errorf("skills commands has %q", s)
+		}
+	}
+	if res := run(t, "", "skills", "session"); res.code() == 0 {
+		t.Error("skills session must fail: the topic is standalone")
+	}
+	if res := run(t, "", "skills", "connect"); res.code() != 0 || strings.Contains(res.stdout, "--secret-env") {
+		t.Errorf("skills connect in Trebi mode: exit %d\n%s", res.code(), res.stdout)
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
 	}
 }

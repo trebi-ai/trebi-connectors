@@ -52,6 +52,7 @@ vnc-cli -s host run script.vdo                       # play a vncdotool script
 | `run FILE\|-`, `run -- COMMAND...` | Play a vncdotool `.vdo` script, or a chain of vncdotool commands, on one connection. |
 | `watch [-a [NAME=]X,Y,W,H]... [--once] [-d D]` | Watch areas of the screen and write a JSON line for each change. See "Watch". |
 | `config set NAME --address A [--login U] [--secret-env NAME] [--default]`, `config rm NAME`, `config list` | Keep named servers in `~/.cli-tools/vnc-cli/config.toml`. |
+| `skills [TOPIC]`, `skills commands [PATH...]`, `skills export DIR` | Print the guide for agents, one topic, or the command reference. It needs no server and no config. |
 
 `expect` and `stable` use the vncdotool compare (`vnc/compare.go`). `--fuzz N` (0 to 255) is the largest color difference of one pixel; the default comes from the pixel format (0 for 8 bits per channel, 8 for rgb565). `--blur R` blurs both pictures first; the default is 2 with `--jpeg-quality`, else 0.
 
@@ -140,7 +141,7 @@ The codes follow vncdotool, so that scripts can move over.
 
 ## Use with Trebi
 
-The catalog entry `catalog/vnc` ("VNC Remote Control") runs `vnc-cli serve`. The skill of the entry, `catalog/vnc/skill/SKILL.md`, is the full guide for agents.
+The catalog entry `catalog/vnc` ("VNC Remote Control") runs `vnc-cli serve`. The skill of the entry, `catalog/vnc/skill`, is the guide for agents. `vnc-cli skills` prints it.
 
 When `TREBI_STATE_DIR` is set, the server, the user, and the password come only from `VNC_SERVER`, `VNC_USER`, and `VNC_PASSWORD`. `--server`, `--target`, `--user`, and `--password-env` fail with "Trebi sets this value". `config set` and `config rm` fail with "Set this value in Trebi".
 

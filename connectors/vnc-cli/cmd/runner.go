@@ -119,12 +119,15 @@ func (r *Runner) App(version string) *cli.Command {
 			r.moveCommand(), r.clickCommand(), r.mouseCommand(), r.dragCommand(), r.scrollCommand(),
 			r.pasteCommand(), r.clipboardCommand(),
 			r.expectCommand(), r.stableCommand(),
-			r.watchCommand(), r.runCommand(), r.sessionCommand(), r.configCommand(), r.serveCommand(version),
+			r.watchCommand(), r.runCommand(), r.sessionCommand(), r.configCommand(), r.serveCommand(version), r.skillsCommand(),
 		},
 	}
 }
 
 func (r *Runner) before(ctx context.Context, c *cli.Command) (context.Context, error) {
+	if c.Args().First() == "skills" {
+		return ctx, nil
+	}
 	var err error
 	r.settings, err = config.Resolve(config.Flags{
 		Server: c.String("server"), Target: c.String("target"), User: c.String("user"),
