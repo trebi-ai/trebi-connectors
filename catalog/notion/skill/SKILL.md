@@ -10,25 +10,40 @@ description: >
 
 Go CLI for the Notion API. Binary: `notion-cli`. It reads only the pages and databases that the user shares with the integration.
 
+Run `notion-cli skills commands` to see all commands. Add a command path to see its flags, for example `notion-cli skills commands pages search`.
+
 ## Auth
 
-The order on its own: the `--token` flag, then `NOTION_TOKEN`, then the nearest `.env` from the current folder up, then `~/.cli-tools/notion-cli/config.json`.
+In Trebi (`TREBI_STATE_DIR` is set), the secret comes only from the "Integration secret" input (`NOTION_TOKEN`) of the connection. `--token` and `auth set` fail in Trebi mode. Change the secret in the Trebi connection settings.
 
-In Trebi (`TREBI_STATE_DIR` is set), the secret comes only from the "Integration secret" input of the connection. `--token` and `auth set` fail in Trebi mode. Change the secret in the Trebi connection settings.
+<!-- standalone -->
+
+The order on its own: the `--token` flag, then `NOTION_TOKEN`, then the nearest `.env` from the current folder up, then `~/.cli-tools/notion-cli/config.json`. `auth set` saves the secret to that file:
 
 ```bash
-notion-cli auth set <secret>     # save the secret to ~/.cli-tools/notion-cli/config.json
-notion-cli auth show             # show the masked secret and its source
-notion-cli auth test             # GET /v1/users/me
+notion-cli auth set secret_xxx
 ```
 
-## Pages
+<!-- /standalone -->
+
+To check the secret, `auth show` shows the masked secret and its source, and `auth test` calls `GET /v1/users/me`:
 
 ```bash
-notion-cli pages search                  # newest edit first
-notion-cli pages search --query "plan"   # pages with "plan" in the title
+notion-cli auth show
+notion-cli auth test
+```
+
+## Find pages
+
+`pages search` finds the pages that are shared with the integration, newest edit first. `--query` (`-q`) keeps the pages with the text in the title. `--limit` sets the maximum number, from 1 to 100 (the default is 20). Put `--json` (`-j`) before the command to get JSON.
+
+```bash
+notion-cli pages search
+notion-cli pages search --query "plan"
 notion-cli --json pages search --limit 5
 ```
+
+In Trebi, Trebi runs `notion-cli serve` for the events. A job does not run it.
 
 ## Events
 

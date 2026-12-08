@@ -30,6 +30,7 @@ With no `TREBI_STATE_DIR` in the env, `notion-cli` is a normal CLI. It finds the
 ./notion-cli auth test                   # GET /v1/users/me
 ./notion-cli pages search --query plan   # newest edit first
 ./notion-cli --json pages search
+./notion-cli skills                      # the skill and the command reference; needs no secret
 ```
 
 ## Use with Trebi
