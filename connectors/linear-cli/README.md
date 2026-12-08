@@ -28,4 +28,4 @@ The adapter keeps its state in `linear-state.json` in the state folder: the team
 scripts/validate.sh --conformance linear
 ```
 
-The skill for agents is `catalog/linear/skill/SKILL.md`.
+The skill for agents is `catalog/linear/skill/SKILL.md`. `linear-cli skills` prints it with the command reference, and needs no API key.

@@ -13,18 +13,37 @@ Go CLI for Linear: teams and issues. In Trebi it also sends `issue` and `comment
 
 The key is a Linear personal API key. In Trebi, the connection input "API key" (`LINEAR_API_KEY`) sets it, and the `--key` flag fails with "Trebi sets this value".
 
-On its own, the order is: the `--key` flag, the `LINEAR_API_KEY` env, the nearest `.env` from the working folder up, then `~/.cli-tools/linear-cli/config.json` (`{"key": "lin_api_…"}`).
+<!-- standalone -->
 
-## Commands
+On its own, the order is: the `--key` flag, the `LINEAR_API_KEY` env, the nearest `.env` from the working folder up, then `~/.cli-tools/linear-cli/config.json` (`{"key": "lin_api_…"}`). Put `--key` before the command:
 
-Add `--json` (or `-j`) before the command for JSON output.
+```bash
+linear-cli --key lin_api_xxx teams list
+```
 
-| Command | What it does |
-|---|---|
-| `linear-cli teams list` | List the teams: key, name, and id. |
-| `linear-cli issues list [--team ENG] [--since 2026-10-01T00:00:00Z] [--limit 25]` | List the issues that changed last, with state and time. |
-| `linear-cli serve [--sandbox]` | Serve the `trebi-connector/1` protocol for Trebi. `--sandbox` uses a fake Linear in the same process. |
-| `linear-cli --version` | Show the version. |
+<!-- /standalone -->
+
+Run `linear-cli skills commands` to see all commands. Add a command path to see its flags, for example `linear-cli skills commands issues list`. Run `linear-cli --version` to see the version.
+
+## Find a team
+
+`teams list` lists the teams that the key can see: key, name, and id. Use the team key (for example `ENG`) with `issues list --team` and in the connection.
+
+```bash
+linear-cli teams list
+linear-cli -j teams list
+```
+
+## Read the issues that changed last
+
+`issues list` lists the issues that changed last, with the state and the time. `--team` keeps the issues of one team key. `--since` keeps the issues that changed after an RFC 3339 time. `--limit` sets the maximum number (the default is 25). Put `--json` (`-j`) before the command to get JSON.
+
+```bash
+linear-cli issues list --team ENG --since 2026-10-01T00:00:00Z
+linear-cli -j issues list --team ENG --limit 10
+```
+
+In Trebi, Trebi runs `linear-cli serve` for the events. A job does not run it. `serve --sandbox` uses a fake Linear in the same process, for the checks.
 
 ## Events
 
@@ -36,10 +55,3 @@ To get events, watch a team in the connection. An empty team watches every publi
 With Trebi Cloud, Linear sends each change at once. Only a Linear admin can let Trebi watch a team this way. Without Trebi Cloud, Trebi checks for changes every two minutes.
 
 A switch between the live mode and the check every two minutes can send one change two times with a different event id. A job that must act one time for each change can check the issue `id` and `updatedAt`.
-
-## Examples
-
-```bash
-linear-cli teams list
-linear-cli -j issues list --team ENG --limit 10
-```

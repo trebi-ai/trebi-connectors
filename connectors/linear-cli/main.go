@@ -37,6 +37,9 @@ func newApp() *cli.App {
 			&cli.BoolFlag{Name: "json", Aliases: []string{"j"}, Usage: "output as JSON"},
 		},
 		Before: func(c *cli.Context) error {
+			if c.Args().First() == "skills" {
+				return nil
+			}
 			s, err := config.Resolve(c.String("key"))
 			if err != nil {
 				return err
@@ -48,6 +51,7 @@ func newApp() *cli.App {
 			cmd.TeamsCommand(),
 			cmd.IssuesCommand(),
 			cmd.ServeCommand(version),
+			cmd.SkillsCommand(),
 		},
 		Metadata: map[string]any{},
 	}
