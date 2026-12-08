@@ -32,9 +32,20 @@ type rootFlags struct {
 
 func execute(args []string) error {
 	var flags rootFlags
+	rootCmd := newRootCmd(&flags)
+	rootCmd.SetArgs(args)
+	if err := rootCmd.Execute(); err != nil {
+		_ = out.WriteError(os.Stderr, flags.asJSON, err)
+		return err
+	}
+	return nil
+}
 
+// newRootCmd builds the command tree. The root hook sets flags.storeDir.
+func newRootCmd(flags *rootFlags) *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           "whatsapp-cli",
+		Short:         "Send and read WhatsApp messages from your own account",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version,
@@ -51,25 +62,20 @@ func execute(args []string) error {
 	rootCmd.PersistentFlags().DurationVar(&flags.timeout, "timeout", 5*time.Minute, "command timeout (non-sync commands)")
 
 	rootCmd.AddCommand(newVersionCmd())
-	rootCmd.AddCommand(newDoctorCmd(&flags))
-	rootCmd.AddCommand(newAuthCmd(&flags))
-	rootCmd.AddCommand(newSyncCmd(&flags))
-	rootCmd.AddCommand(newListenCmd(&flags))
-	rootCmd.AddCommand(newMessagesCmd(&flags))
-	rootCmd.AddCommand(newSendCmd(&flags))
-	rootCmd.AddCommand(newMediaCmd(&flags))
-	rootCmd.AddCommand(newContactsCmd(&flags))
-	rootCmd.AddCommand(newChatsCmd(&flags))
-	rootCmd.AddCommand(newGroupsCmd(&flags))
-	rootCmd.AddCommand(newHistoryCmd(&flags))
-	rootCmd.AddCommand(newServeCmd(&flags))
-
-	rootCmd.SetArgs(args)
-	if err := rootCmd.Execute(); err != nil {
-		_ = out.WriteError(os.Stderr, flags.asJSON, err)
-		return err
-	}
-	return nil
+	rootCmd.AddCommand(newDoctorCmd(flags))
+	rootCmd.AddCommand(newAuthCmd(flags))
+	rootCmd.AddCommand(newSyncCmd(flags))
+	rootCmd.AddCommand(newListenCmd(flags))
+	rootCmd.AddCommand(newMessagesCmd(flags))
+	rootCmd.AddCommand(newSendCmd(flags))
+	rootCmd.AddCommand(newMediaCmd(flags))
+	rootCmd.AddCommand(newContactsCmd(flags))
+	rootCmd.AddCommand(newChatsCmd(flags))
+	rootCmd.AddCommand(newGroupsCmd(flags))
+	rootCmd.AddCommand(newHistoryCmd(flags))
+	rootCmd.AddCommand(newServeCmd(flags))
+	rootCmd.AddCommand(newSkillsCmd())
+	return rootCmd
 }
 
 func (f *rootFlags) newApp(needLock bool) (*app.App, *lock.Lock, error) {

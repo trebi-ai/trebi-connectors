@@ -105,3 +105,114 @@ func TestStandalone(t *testing.T) {
 		t.Fatalf("flag store %q %v", dir, err)
 	}
 }
+
+// runSkills runs the CLI with args and returns what it prints on stdout.
+func runSkills(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r) //nolint:errcheck // test pipe
+		done <- string(b)
+	}()
+	err = execute(append([]string{"skills"}, args...))
+	os.Stdout = stdout
+	w.Close() //nolint:errcheck // test pipe
+	return <-done, err
+}
+
+// skillsEnv clears the mode env vars and points the store at a missing path.
+func skillsEnv(t *testing.T) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	for _, name := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name) //nolint:errcheck // t.Setenv restores it
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("WHATSAPP_CLI_STORE_DIR", missing)
+	return missing
+}
+
+func TestSkills(t *testing.T) {
+	missing := skillsEnv(t)
+	for _, args := range [][]string{
+		{},
+		{"send"},
+		{"commands"},
+		{"commands", "messages", "list"},
+	} {
+		if out, err := runSkills(t, args...); err != nil || out == "" {
+			t.Fatalf("skills %v: %v\n%s", args, err, out)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("skills made the store: %v", err)
+	}
+
+	out, err := runSkills(t, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Bin string `json:"bin"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Bin != "whatsapp-cli" {
+		t.Fatalf("skills --json: %v %q", err, out)
+	}
+
+	out, _ = runSkills(t, "commands", "send")
+	for _, s := range []string{"`text`", "`file`"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("skills commands send has no %s:\n%s", s, out)
+		}
+	}
+	out, _ = runSkills(t)
+	if !strings.Contains(out, "run `whatsapp-cli skills send`") || !strings.Contains(out, "whatsapp-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
+	}
+	if _, err := runSkills(t, "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := newSkill(newRootCmd(&rootFlags{})).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	skillsEnv(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	out, err := runSkills(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"sync --once", "skills setup", "skills listen"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills has %q", s)
+		}
+	}
+	out, err = runSkills(t, "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"--store", "`listen`", "`auth`", "`sync`", "`doctor`", "`serve`"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills commands has %q", s)
+		}
+	}
+	if _, err := runSkills(t, "setup"); err == nil {
+		t.Error("skills setup must fail: the topic is standalone")
+	}
+	if got := entries(t, state); len(got) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", got)
+	}
+}

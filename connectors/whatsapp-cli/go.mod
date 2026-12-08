@@ -38,5 +38,5 @@ require (
 
 require (
 	github.com/rs/zerolog v1.35.1
-	github.com/trebi-ai/trebi-connectors/sdk v0.12.0
+	github.com/trebi-ai/trebi-connectors/sdk v0.14.0
 )
