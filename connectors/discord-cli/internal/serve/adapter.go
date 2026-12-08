@@ -554,7 +554,8 @@ func (a *Adapter) ListThreads(ctx context.Context, q sdk.ThreadQuery) (sdk.Threa
 	return page, nil
 }
 
-// CreateThread starts a public thread, on a message when one is given.
+// CreateThread starts a public thread, on a message when one is given. When
+// the message has a thread already, it returns that thread.
 func (a *Adapter) CreateThread(ctx context.Context, p sdk.CreateThreadParams) (sdk.Thread, error) {
 	if err := cmp.Or(checkID("room", p.Room), checkID("message", p.FromMessage)); err != nil {
 		return sdk.Thread{}, err
@@ -567,7 +568,13 @@ func (a *Adapter) CreateThread(ctx context.Context, p sdk.CreateThreadParams) (s
 		body["type"] = typePublicThread
 	}
 	var th client.Channel
-	if err := a.rest.DoJSON(ctx, "POST", path, body, &th); err != nil {
+	err := a.rest.DoJSON(ctx, "POST", path, body, &th)
+	var e *client.APIError
+	if p.FromMessage != "" && errors.As(err, &e) && e.Status == http.StatusBadRequest && e.Code == codeThreadExists {
+		// The thread of a message has the id of the message.
+		err = a.rest.DoJSON(ctx, "GET", "/channels/"+p.FromMessage, nil, &th)
+	}
+	if err != nil {
 		return sdk.Thread{}, a.wrap(err)
 	}
 	a.cache(th)

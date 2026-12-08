@@ -434,6 +434,10 @@ func TestSandbox(t *testing.T) {
 	if err := c.Call(sdk.MethodThreadsCreate, sdk.CreateThreadParams{Room: fakediscord.GeneralID, FromMessage: sent.MessageID, Title: "Follow up"}, &th); err != nil || th.Thread.ID != sent.MessageID {
 		t.Fatalf("threads/create %+v: %v", th, err)
 	}
+	var again sdk.ThreadResult
+	if err := c.Call(sdk.MethodThreadsCreate, sdk.CreateThreadParams{Room: fakediscord.GeneralID, FromMessage: sent.MessageID, Title: "Again"}, &again); err != nil || again.Thread.ID != sent.MessageID || again.Thread.Title != "Follow up" {
+		t.Fatalf("threads/create on a message with a thread %+v: %v", again, err)
+	}
 	var threads sdk.ThreadPage
 	if err := c.Call(sdk.MethodThreadsList, sdk.ThreadQuery{Room: fakediscord.GeneralID, Limit: 10}, &threads); err != nil || len(threads.Threads) != 2 {
 		t.Fatalf("threads %+v: %v", threads, err)
