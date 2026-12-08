@@ -97,6 +97,9 @@ exist for common nouns (`conv`/`channel` for `conversations`, `msg` for `chat`,
 slack-cli --help                       # list all groups
 slack-cli conversations --help         # list conversation methods
 slack-cli chat post-message --help     # flags for one method
+slack-cli skills                       # the skill and its topics; needs no login
+slack-cli skills commands chat         # one level of the command reference
+slack-cli skills export ~/.claude/skills/slack-cli
 ```
 
 ### Generic method flags
@@ -183,7 +186,7 @@ Each normalized line has `workspace`, `team_id`, `type`, `subtype`, `channel`,
 
 ## Trebi connector
 
-`slack-cli serve` is a [Trebi](https://trebi.ai) connector. It speaks the trebi-connector/1 protocol on stdin and stdout, and writes logs to stderr. It sends these events: `message`, `mention`, `message.edited`, `message.deleted`, `reaction`, and `channel.join`. It does not send messages. The catalog entry is `catalog/slack` in this repository. Its skill is `catalog/slack/skill/SKILL.md`.
+`slack-cli serve` is a [Trebi](https://trebi.ai) connector. It speaks the trebi-connector/1 protocol on stdin and stdout, and writes logs to stderr. It sends these events: `message`, `mention`, `message.edited`, `message.deleted`, `reaction`, and `channel.join`. It does not send messages. The catalog entry is `catalog/slack` in this repository. Its skill is `catalog/slack/skill`. `slack-cli skills` prints it.
 
 `serve` follows every saved workspace. In Trebi, the person adds the workspaces with one of four login methods: "Use the Slack app on this computer" (`desktop`), "Use the slk login on this computer" (`slk`), "Paste a token" (`token`, xoxp- or xoxb-), and "Paste a browser session" (`session`, xoxc- and the `d` cookie). The first two show a list of the signed-in workspaces; the saved workspaces are preselected. Each method checks the token with `auth.test`, and adds or replaces workspaces. Log out removes all workspaces. A session token or an app token streams events. A xoxp-/xoxb- token gives actions only. When Slack rejects one workspace, the others keep running, and the account of that workspace needs a login.
 

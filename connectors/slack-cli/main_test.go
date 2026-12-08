@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/trebi-ai/trebi-connectors/connectors/slack-cli/cmd"
 	"github.com/trebi-ai/trebi-connectors/connectors/slack-cli/internal/config"
 	"github.com/trebi-ai/trebi-connectors/connectors/slack-cli/internal/spec"
 )
@@ -128,5 +131,119 @@ func TestE2EListenCount(t *testing.T) {
 	}
 	if e["text"] != "ping" || e["channel"] != "C1" {
 		t.Errorf("event = %v", e)
+	}
+}
+
+// runMain runs the CLI as main does and returns what it prints on stdout.
+func runMain(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r) //nolint:errcheck // the test reads what it gets
+		done <- string(b)
+	}()
+	err = run(context.Background(), append([]string{"slack-cli"}, args...))
+	os.Stdout = stdout
+	w.Close() //nolint:errcheck // a pipe
+	return <-done, err
+}
+
+// badHome sets HOME to a temp folder with a config file that is not TOML,
+// and clears the mode env vars.
+func badHome(t *testing.T) {
+	t.Helper()
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "SLACK_CLI_CONFIG", "SLACK_WORKSPACE"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	dir := filepath.Join(h, ".cli-tools", "slack-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("workspace = [not toml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkills(t *testing.T) {
+	badHome(t)
+	if _, err := runMain(t, "auth", "list"); err == nil {
+		t.Fatal("auth list must fail with a bad config file")
+	}
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "setup"},
+		{"skills", "trebi"},
+		{"skills", "commands"},
+		{"skills", "commands", "op", "search"},
+	} {
+		out, err := runMain(t, args...)
+		if err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	out, _ := runMain(t, "skills")
+	if !strings.Contains(out, "run `slack-cli skills trebi`") || !strings.Contains(out, "slack-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
+	}
+	out, err := runMain(t, "skills", "commands", "chat")
+	if err != nil || !strings.Contains(out, "`post-message`") {
+		t.Fatalf("skills commands chat: %v\n%s", err, out)
+	}
+	if _, err := runMain(t, "skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	s, err := spec.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.NewSkill(newApp(config.New(""), s)).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	badHome(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	out, err := runMain(t, "skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"auth import", "skills setup", "skills listen"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills has %q", s)
+		}
+	}
+	out, err = runMain(t, "skills", "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"`listen`", "`serve`", "`skills`"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills commands has %q", s)
+		}
+	}
+	out, err = runMain(t, "skills", "commands", "auth")
+	if err != nil || strings.Contains(out, "`import`") || !strings.Contains(out, "`list`") {
+		t.Errorf("skills commands auth: %v\n%s", err, out)
+	}
+	if _, err := runMain(t, "skills", "listen"); err == nil {
+		t.Error("skills listen must fail: the topic is standalone")
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
 	}
 }

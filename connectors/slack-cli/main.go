@@ -13,6 +13,7 @@ import (
 	"github.com/trebi-ai/trebi-connectors/connectors/slack-cli/internal/config"
 	"github.com/trebi-ai/trebi-connectors/connectors/slack-cli/internal/spec"
 	"github.com/trebi-ai/trebi-connectors/sdk"
+	"github.com/trebi-ai/trebi-connectors/sdk/skills"
 )
 
 var version = "dev"
@@ -31,9 +32,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
+	cfg := config.New("")
+	if !skills.Requested(args) {
+		var err error
+		if cfg, err = config.Load(); err != nil {
+			return err
+		}
 	}
 	s, err := spec.Load()
 	if err != nil {
@@ -50,7 +54,7 @@ func newApp(cfg *config.Config, s *spec.Spec) *cli.Command {
 	// Hand-written top-level commands. Where a name matches a spec noun
 	// (auth, api), merge the spec methods in as subcommands; the hand-written
 	// subcommands win on a name collision.
-	tops := []*cli.Command{cmd.AuthCommand(), cmd.APICommand(), cmd.ListenCommand(), cmd.ServeCommand(version), cmd.OpCommand()}
+	tops := []*cli.Command{cmd.AuthCommand(), cmd.APICommand(), cmd.ListenCommand(), cmd.ServeCommand(version), cmd.OpCommand(), cmd.SkillsCommand()}
 	commands := mergeTopLevel(tops, resources)
 
 	app := &cli.Command{
@@ -68,6 +72,9 @@ func newApp(cfg *config.Config, s *spec.Spec) *cli.Command {
 			&cli.BoolFlag{Name: "verbose", Aliases: []string{"V"}, Sources: cli.EnvVars("SLACK_DEBUG"), Usage: "Print HTTP request/response details to stderr"},
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			if c.Args().First() == "skills" {
+				return ctx, nil
+			}
 			format := c.String("output")
 			if c.Bool("json") {
 				format = "json"

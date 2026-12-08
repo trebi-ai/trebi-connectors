@@ -100,6 +100,10 @@ func (mc *methodCommand) flags() []cli.Flag {
 	var flags []cli.Flag
 	for _, p := range mc.params {
 		usage := firstLine(p.Desc)
+		if strings.TrimSpace(usage) == "" {
+			// The method reference has no text for some parameters.
+			usage = "The " + p.Name + " parameter"
+		}
 		if len(p.Enum) > 0 {
 			usage += " (one of: " + strings.Join(p.Enum, ", ") + ")"
 		}
