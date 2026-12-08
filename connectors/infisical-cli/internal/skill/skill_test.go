@@ -2,23 +2,38 @@ package skill
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
-	"strings"
 	"testing"
 )
 
-func TestCopyMatchesCatalog(t *testing.T) {
-	want, err := os.ReadFile("../../../../catalog/infisical/skill/SKILL.md")
-	if err != nil {
-		t.Fatalf("read the catalog file: %v", err)
-	}
-	if !bytes.Equal(raw, want) {
-		t.Fatal("internal/skill/SKILL.md differs from catalog/infisical/skill/SKILL.md; run go generate ./internal/skill")
-	}
-}
+const catalogDir = "../../../../catalog/infisical/skill"
 
-func TestBody(t *testing.T) {
-	if b := Body(); strings.HasPrefix(b, "---") || !strings.HasPrefix(b, "# infisical-cli") {
-		t.Fatalf("Body starts with %q", b[:20])
+func TestFilesMatchCatalog(t *testing.T) {
+	read := func(fsys fs.FS) map[string][]byte {
+		t.Helper()
+		out := map[string][]byte{}
+		err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			out[p], err = fs.ReadFile(fsys, p)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got, want := read(Files()), read(os.DirFS(catalogDir))
+	for p, w := range want {
+		if !bytes.Equal(got[p], w) {
+			t.Errorf("internal/skill/files/%s differs from catalog/infisical/skill/%s; run go generate ./internal/skill", p, p)
+		}
+	}
+	for p := range got {
+		if _, ok := want[p]; !ok {
+			t.Errorf("internal/skill/files/%s is not in catalog/infisical/skill; run go generate ./internal/skill", p)
+		}
 	}
 }

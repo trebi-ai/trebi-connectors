@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	cli "github.com/urfave/cli/v3"
+
 	"github.com/trebi-ai/trebi-connectors/connectors/infisical-cli/internal/fakes"
 	"github.com/trebi-ai/trebi-connectors/sdk"
 )
@@ -128,9 +130,47 @@ func TestTrebiModeDropsLoginEnv(t *testing.T) {
 	}
 }
 
-func TestSkill(t *testing.T) {
-	out, err := run(t, "", "skill")
-	if err != nil || !strings.Contains(out, "Infisical") {
-		t.Fatalf("skill: %q, %v", out, err)
+func TestSkills(t *testing.T) {
+	out, err := run(t, "", "skills")
+	if err != nil || !strings.Contains(out, "Infisical") || !strings.Contains(out, "infisical-cli skills commands") {
+		t.Fatalf("skills: %q, %v", out, err)
+	}
+	out, err = run(t, "", "skills", "--json")
+	var doc map[string]any
+	if err != nil || json.Unmarshal([]byte(out), &doc) != nil || doc["bin"] != "infisical-cli" {
+		t.Fatalf("skills --json: %q, %v", out, err)
+	}
+	if out, err = run(t, "", "skills", "commands", "get"); err != nil || !strings.Contains(out, "REF") {
+		t.Fatalf("skills commands get: %q, %v", out, err)
+	}
+	if out, err = run(t, "", "skills", "commands"); err != nil || strings.Contains(out, "`serve`") || !strings.Contains(out, "--profile") {
+		t.Fatalf("skills commands: %q, %v", out, err)
+	}
+	root := New("test")
+	root.Writer, root.ErrWriter = &bytes.Buffer{}, &bytes.Buffer{}
+	root.ExitErrHandler = func(context.Context, *cli.Command, error) {}
+	if err := root.Run(context.Background(), []string{"infisical-cli", "skill"}); err == nil || !strings.Contains(err.Error(), "No help topic for 'skill'") {
+		t.Fatalf("the old skill command: %v", err)
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := newSkill(New("test")).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv(sdk.EnvStateDir, t.TempDir())
+	if _, err := run(t, "", "skills"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "", "skills", "commands")
+	if err != nil || strings.Contains(out, "--profile") || strings.Contains(out, "--domain") {
+		t.Fatalf("skills commands in Trebi mode: %q, %v", out, err)
+	}
+	if out, err = run(t, "", "skills", "commands", "get"); err != nil || strings.Contains(out, "--profile") {
+		t.Fatalf("skills commands get in Trebi mode: %q, %v", out, err)
 	}
 }

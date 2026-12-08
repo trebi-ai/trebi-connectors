@@ -30,17 +30,31 @@ The folder of a secret is its ref without the name, for example `ocral/dev/_`. T
 
 To bind a value, list the secrets first. A list item has a ref and never a value. Then give the ref to the binding. Never print a value.
 
-## Commands
+## Find a secret
 
 ```
-infisical-cli list [--query TEXT] [--folder PREFIX] [--limit N] [--cursor TOKEN]
-infisical-cli get REF...
-infisical-cli set NAME --folder PROJECT/ENV/PATH --from-file -
-infisical-cli update REF --from-file -
-infisical-cli delete REF
-infisical-cli serve
+infisical-cli list --query PASSWORD
+infisical-cli list --folder ocral/dev --limit 50
+infisical-cli list --folder ocral/dev --cursor <next>
 ```
 
-- `list` prints a page as JSON: `items`, `total`, and `next`.
-- `get` reads many refs of one folder with one call to Infisical.
-- `set`, `update`: the value comes from a file, or from stdin with `-`. A value never goes on the command line.
+`list` prints a page as JSON: `items`, `total`, and `next`. A list item has a ref and never a value. `--folder` takes a prefix: `project`, `project/env`, or `project/env/path`. A page holds 25 secrets by default and 100 at most. To get the next page, give the `next` token to `--cursor`.
+
+## Read a value
+
+```
+infisical-cli get ocral/dev/_/MAC_PASSWORD ocral/dev/_/MAC_USER
+```
+
+`get` prints the value of each ref, one on each line. It reads the refs of one folder with one call to Infisical. Read a value only when the task needs it, and never show it to the user.
+
+## Add, change, or delete a secret
+
+```
+infisical-cli set MAC_PASSWORD --folder ocral/dev/_ --from-file -
+infisical-cli update ocral/dev/_/MAC_PASSWORD --from-file new-password.txt
+infisical-cli delete ocral/dev/_/MAC_PASSWORD
+```
+
+- The value comes from a file, or from stdin with `--from-file -`. A value never goes on the command line.
+- `set` needs `--folder` and prints the ref of the new secret.

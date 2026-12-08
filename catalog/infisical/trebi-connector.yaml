@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: infisical
 title: Infisical
 description: "Use the secrets of your Infisical projects. Trebi can read, add, change, and delete them. It needs the Infisical program on this machine."
-version: 0.1.0
+version: 0.2.0
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT

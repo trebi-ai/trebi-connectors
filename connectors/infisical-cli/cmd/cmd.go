@@ -19,6 +19,7 @@ import (
 	"github.com/trebi-ai/trebi-connectors/connectors/infisical-cli/internal/serve"
 	"github.com/trebi-ai/trebi-connectors/connectors/infisical-cli/internal/skill"
 	"github.com/trebi-ai/trebi-connectors/sdk"
+	"github.com/trebi-ai/trebi-connectors/sdk/skills"
 )
 
 type app struct {
@@ -64,9 +65,8 @@ func New(version string) *cli.Command {
 				Action: a.serve,
 			},
 			{
-				Name: "skill", Usage: "Print the reference as Markdown",
-				Flags:  []cli.Flag{&cli.BoolFlag{Name: "raw", Usage: "Print SKILL.md with the frontmatter"}},
-				Action: a.skill,
+				Name: "skills", Usage: "Print the skill and the command reference", ArgsUsage: "[TOPIC | commands [PATH...] | export DIR]",
+				SkipFlagParsing: true, HideHelp: true, Action: a.skills,
 			},
 		},
 	}
@@ -77,6 +77,9 @@ func valueFlags() []cli.Flag {
 }
 
 func (a *app) before(ctx context.Context, c *cli.Command) (context.Context, error) {
+	if c.Args().First() == "skills" {
+		return ctx, nil
+	}
 	st, err := config.Resolve(c.String("profile"), c.String("domain"), c.IsSet("profile"), c.IsSet("domain"))
 	if err != nil {
 		return ctx, err
@@ -203,11 +206,70 @@ func (a *app) serve(ctx context.Context, _ *cli.Command) error {
 	return sdk.Serve(ctx, a.source)
 }
 
-func (a *app) skill(_ context.Context, c *cli.Command) error {
-	if c.Bool("raw") {
-		_, err := c.Root().Writer.Write(skill.Raw())
-		return err
+var skillsMarks = skills.Marks{
+	"serve":     {skills.Hidden},
+	"skills":    {skills.Hidden},
+	"--profile": {skills.Standalone},
+	"--domain":  {skills.Standalone},
+	"get":       {skills.Core},
+	"list":      {skills.Core},
+	"set":       {skills.Core},
+	"update":    {skills.Core},
+	"delete":    {skills.Core},
+}
+
+// newSkill gives the skill of the program with root as its command tree.
+func newSkill(root *cli.Command) *skills.Skill {
+	return &skills.Skill{
+		Bin:            "infisical-cli",
+		Version:        root.Version,
+		Files:          skill.Files(),
+		Root:           skillsTree(root),
+		Marks:          skillsMarks,
+		OmitStandalone: config.Trebi(),
 	}
-	_, err := io.WriteString(c.Root().Writer, skill.Body())
-	return err
+}
+
+func (a *app) skills(_ context.Context, c *cli.Command) error {
+	return newSkill(c.Root()).Run(c.Root().Writer, c.Args().Slice())
+}
+
+// skillsTree is the urfave/cli v3 converter of sdk/README.md.
+func skillsTree(c *cli.Command) skills.Command {
+	return skills.Command{
+		Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
+		Flags: skillsFlags(c.Flags), Commands: skillsCommands(c.Commands),
+	}
+}
+
+func skillsCommands(cmds []*cli.Command) []skills.Command {
+	var out []skills.Command
+	for _, c := range cmds {
+		if c.Name != "help" && c.Name != "completion" {
+			out = append(out, skillsTree(c))
+		}
+	}
+	return out
+}
+
+func skillsFlags(flags []cli.Flag) []skills.Flag {
+	var out []skills.Flag
+	for _, f := range flags {
+		names := f.Names()
+		if names[0] == "help" || names[0] == "version" {
+			continue
+		}
+		if v, ok := f.(cli.VisibleFlag); ok && !v.IsVisible() {
+			continue
+		}
+		sf := skills.Flag{Name: names[0], Aliases: names[1:]}
+		if d, ok := f.(cli.DocGenerationFlag); ok {
+			sf.Usage, sf.TakesValue = d.GetUsage(), d.TakesValue()
+		}
+		if r, ok := f.(cli.RequiredFlag); ok {
+			sf.Required = r.IsRequired()
+		}
+		out = append(out, sf)
+	}
+	return out
 }
