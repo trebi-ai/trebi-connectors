@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/trebi-ai/trebi-connectors/connectors/mailbox/cmd"
 )
 
 func run(t *testing.T, stdin string, args ...string) (string, error) {
@@ -38,5 +41,70 @@ func TestOpUnknownField(t *testing.T) {
 func TestUnknownProvider(t *testing.T) {
 	if _, err := run(t, "", "--provider", "aol", "op", "search"); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+// badEnv sets HOME to an empty temp folder, clears the account and the mode
+// env vars, and sets a provider that does not exist, so that a command that
+// reads the settings fails.
+func badEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "MAILBOX_ADDRESS", "MAILBOX_PASSWORD"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	t.Setenv("MAILBOX_PROVIDER", "aol")
+}
+
+func TestSkills(t *testing.T) {
+	badEnv(t)
+	if _, err := run(t, "", "op", "folders"); err == nil {
+		t.Fatal("op folders must fail with a bad provider")
+	}
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "commands"},
+		{"skills", "commands", "op"},
+		{"skills", "commands", "op", "search"},
+	} {
+		out, err := run(t, "", args...)
+		if err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	out, _ := run(t, "", "skills")
+	if !strings.Contains(out, "mailbox skills commands") || !strings.Contains(out, "mailbox op search") {
+		t.Fatalf("skills: no reference pointer or no standalone text:\n%s", out)
+	}
+	if _, err := run(t, "", "skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := cmd.NewSkill(newApp()).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	badEnv(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	out, err := run(t, "", "skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "mailbox op search") || strings.Contains(out, "mailbox watch") {
+		t.Errorf("skills has standalone text:\n%s", out)
+	}
+	out, err = run(t, "", "skills", "commands")
+	if err != nil || strings.Contains(out, "`watch`") || strings.Contains(out, "`serve`") || !strings.Contains(out, "`op`") {
+		t.Errorf("skills commands: %v\n%s", err, out)
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
 	}
 }

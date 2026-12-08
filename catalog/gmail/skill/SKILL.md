@@ -7,7 +7,9 @@ description: >
 
 # Gmail
 
-Trebi runs each operation of this connection for you. Use `trebi connector call <connection> <operation>`. You do not get the program or the password. The section "Operations" lists the operations and their inputs.
+Trebi runs each operation of this connection for you. Use `trebi connector call <connection> <operation>`. You do not get the program or the password. The prompt of the run lists the operations and their inputs.
+
+The connection has two required inputs: "Gmail address" (`MAILBOX_ADDRESS`) and "App password" (`MAILBOX_PASSWORD`). The user sets them in the connection settings. When one is missing, an operation fails and names it.
 
 ## Rules
 
@@ -24,7 +26,7 @@ Trebi runs each operation of this connection for you. Use `trebi connector call 
 1. Find the message with `search`. Each result has an `id` (for example `gm:1784123456789012345`). The id stays the same when the message changes labels or folders.
 2. Read the conversation with `thread` and the `id`. It gives all messages, oldest first, with the quoted text removed.
 3. Call `reply` with the `id` and the `text`. The program sets the recipients, the subject, and the conversation. Add `all: true` to answer all recipients.
-4. Tell the user that the draft is in Gmail Drafts. The result has a `draft_id`.
+4. Tell the user that the draft is in Gmail Drafts. The result has a `draft_id`. To delete the draft, call `draft_delete` with the `draft_id`. It deletes only drafts.
 5. When the user says "send it" and sending is on, call `send_draft` with the `draft_id` and `to`, the addresses of the draft. Do not write the reply again. To send a reply at once, call `reply_send` with the `id`, the `text`, and `to`. Add `cc` for each address that `all: true` adds. The program refuses the send when the reply goes to an address that `to`, `cc`, and `bcc` do not name.
 
 ```bash
@@ -59,3 +61,39 @@ Prefer `html` for a formatted message: headings, lists, tables, bold text, and l
 ## New mail
 
 The connection sends a `mail.received` event for each new message in the inbox. A rule can start a job on it. The event data has `id`, `from`, `to`, `cc`, `subject`, `date`, `message_id`, `thread_id`, `labels` (for example `Inbox` and `Important`), `snippet` (the start of the body), `body` (the full text, at most 32768 bytes), `body_truncated` (true when the text is longer than `body`), `has_attachments`, and `size`. Use the `id` with `read`, `thread`, `reply`, or the operations in "Sort the inbox". Mail that this account sends gives no event.
+
+## The program
+
+Trebi runs each operation as `mailbox --provider gmail op <operation>`, with the JSON input on stdin and the JSON output on stdout. Run `mailbox skills commands op` to see the operations. An unknown input field is an error.
+
+<!-- standalone -->
+
+On its own, `mailbox` reads `MAILBOX_ADDRESS`, `MAILBOX_PASSWORD`, and `MAILBOX_PROVIDER` (`gmail`, `icloud`, `fastmail`, or `outlook`; the `--provider` flag wins over it). Run each operation with the JSON input on stdin:
+
+```bash
+echo '{"query": "invoice", "limit": 5}' | mailbox op search
+echo '{"id": "INBOX:42"}' | mailbox op read
+echo '{"id": "INBOX:42", "index": 1}' | mailbox op attachment
+echo '{"id": "INBOX:42", "limit": 10}' | mailbox op thread
+echo '{}' | mailbox op folders
+echo '{"to": ["ann@example.com"], "subject": "Hello", "text": "Hi Ann"}' | mailbox op draft
+echo '{"id": "INBOX:42", "text": "Yes."}' | mailbox op reply
+echo '{"id": "[Gmail]/Drafts:7"}' | mailbox op draft_delete
+echo '{"ids": ["INBOX:42"], "read": true}' | mailbox op mark
+echo '{"ids": ["INBOX:42"], "add": ["work"]}' | mailbox op label
+echo '{"ids": ["INBOX:42"]}' | mailbox op archive
+echo '{"ids": ["INBOX:42"]}' | mailbox op trash
+echo '{"to": ["ann@example.com"], "subject": "Hello", "text": "Hi Ann"}' | mailbox op send
+echo '{"id": "INBOX:42", "text": "Yes.", "to": ["ann@example.com"]}' | mailbox op reply_send
+echo '{"id": "[Gmail]/Drafts:7", "to": ["ann@example.com"]}' | mailbox op send_draft
+```
+
+`watch` prints one JSON line for each new message in INBOX: the same `mail.received` event as in Trebi.
+
+```bash
+mailbox watch
+```
+
+The cursor is in `~/.cli-tools/mailbox/cursor.json`. In Trebi, `watch` fails, because Trebi sends the events.
+
+<!-- /standalone -->

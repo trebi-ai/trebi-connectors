@@ -1,6 +1,6 @@
 # mailbox
 
-A small Go CLI that reads and writes one mail account over IMAP and SMTP. It searches and reads mail and conversations, saves drafts and replies, sends mail, and sorts the inbox. Its `watch` command prints one event for each new message. Its `serve` command is the Trebi adapter that sends the same events and reports the health of the account. The catalog entry `catalog/gmail` uses it.
+A small Go CLI that reads and writes one mail account over IMAP and SMTP. It searches and reads mail and conversations, saves drafts and replies, sends mail, and sorts the inbox. Its `watch` command prints one event for each new message. Its `serve` command is the Trebi adapter that sends the same events and reports the health of the account. The catalog entry `catalog/gmail` uses it. Its skill is `catalog/gmail/skill/SKILL.md`. `mailbox skills` prints it with the command reference, and needs no account.
 
 ## Build
 

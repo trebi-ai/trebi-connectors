@@ -33,6 +33,9 @@ func newApp() *cli.App {
 			&cli.StringFlag{Name: "provider", Usage: "the hosts and folders of gmail, icloud, fastmail, or outlook (default: " + config.EnvProvider + ")"},
 		},
 		Before: func(c *cli.Context) error {
+			if c.Args().First() == "skills" {
+				return nil
+			}
 			s, err := config.Resolve(c.String("provider"))
 			if err != nil {
 				return err
@@ -40,7 +43,7 @@ func newApp() *cli.App {
 			c.App.Metadata["settings"] = s
 			return nil
 		},
-		Commands: []*cli.Command{cmd.OpCommand(), cmd.ServeCommand(version), cmd.WatchCommand()},
+		Commands: []*cli.Command{cmd.OpCommand(), cmd.ServeCommand(version), cmd.WatchCommand(), cmd.SkillsCommand()},
 		Metadata: map[string]any{},
 	}
 }

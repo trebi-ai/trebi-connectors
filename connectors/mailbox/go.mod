@@ -7,7 +7,7 @@ toolchain go1.26.5
 require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.8
 	github.com/emersion/go-message v0.18.2
-	github.com/trebi-ai/trebi-connectors/sdk v0.10.0
+	github.com/trebi-ai/trebi-connectors/sdk v0.14.0
 	github.com/urfave/cli/v2 v2.27.7
 	golang.org/x/net v0.47.0
 )
