@@ -51,6 +51,7 @@ func newApp() *cli.App {
 			cmd.ServerCommand(),
 			cmd.ListenCommand(),
 			cmd.ServeCommand(version),
+			cmd.SkillsCommand(),
 		},
 		Metadata: map[string]any{},
 	}
@@ -65,6 +66,9 @@ func main() {
 }
 
 func beforeHook(c *cli.Context) error {
+	if c.Args().First() == "skills" {
+		return nil
+	}
 	s, err := config.Resolve(c.String("token"))
 	if err != nil {
 		return err

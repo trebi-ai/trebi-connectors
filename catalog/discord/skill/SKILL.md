@@ -11,47 +11,56 @@ description: >
 
 # discord-cli — Discord CLI
 
-Go CLI for Discord bot operations: messages, channels, threads, reactions, typing indicators, and real-time gateway events.
-Binary: `discord-cli`.
+Go CLI for Discord bot work: messages, channels, threads, reactions, and typing indicators. Binary: `discord-cli`.
+
+Put each flag before the positional arguments, for example `discord-cli message list --limit 50 <channel_id>`. The CLI ignores a flag after a positional argument. Put a global flag (`--json`, `-j`) before the command. Run `discord-cli skills commands` to see all commands, and add a command path to see its flags, for example `discord-cli skills commands message send`.
 
 ## Auth
 
-Token resolution order on its own: `--token` flag → `DISCORD_TOKEN` env → `DISCORD_BOT_TOKEN` env → the nearest `.env` from CWD up → `~/.cli-tools/discord-cli/config.json`.
-
-In Trebi (`TREBI_STATE_DIR` is set), the token comes only from the `DISCORD_TOKEN` input of the connection. `--token` and `auth set` fail in Trebi mode. Change the token in the Trebi connection settings.
+In Trebi, the token comes only from the `DISCORD_TOKEN` input of the connection. Change the token in the Trebi connection settings.
 
 ```bash
-discord-cli auth set <token>       # save token to ~/.cli-tools/discord-cli/config.json
-discord-cli auth show              # show masked token + source
+discord-cli auth show              # show the masked token and its source
 discord-cli auth test              # GET /users/@me
 ```
+
+<!-- standalone -->
+
+Outside Trebi, the token comes from the `--token` flag, then the `DISCORD_TOKEN` env, then the `DISCORD_BOT_TOKEN` env, then the nearest `.env` from the current folder up, then `~/.cli-tools/discord-cli/config.json`. In Trebi mode, `--token` and `auth set` fail.
+
+```bash
+discord-cli auth set <token>       # save the token to ~/.cli-tools/discord-cli/config.json
+discord-cli --token <token> ...    # use this token for one command
+```
+
+<!-- /standalone -->
 
 ## Messages
 
 ```bash
 discord-cli message send <channel_id> "text"
-discord-cli message send <channel_id> "text" --embed-title "T" --embed-desc "D" --embed-color 0xff0000
-discord-cli message send <channel_id> "text" --file ./a.png --file ./b.pdf
-discord-cli message list <channel_id> --limit 50 --before 2025-06-01 --after 1234567890123456
+discord-cli message send --embed-title "T" --embed-desc "D" --embed-color 0xff0000 <channel_id> "text"
+discord-cli message send --file ./a.png --file ./b.pdf <channel_id> "text"
+discord-cli message list --limit 50 --before 2025-06-01 <channel_id>
 discord-cli message get <channel_id> <msg_id>
 discord-cli message edit <channel_id> <msg_id> "new text"
 discord-cli message delete <channel_id> <msg_id>
-discord-cli message reply <channel_id> <msg_id> "text" --file ./img.png
+discord-cli message reply --file ./img.png <channel_id> <msg_id> "text"
 discord-cli message search -c <channel> -q "query" --limit 1 --scan 200 --author "user" --before 2025-06-01
 discord-cli message bulk-delete <channel_id> <id1> <id2> ...
 ```
 
-`--before`/`--after` accept: message ID (digits), date (`2025-01-15`), or RFC3339 (`2025-01-15T00:00:00Z`).
-Search uses flags only: `-c`/`--channel` (ID or `#name`), `-q`/`--query`, `--scan` (messages to fetch, default 100, paginates), `-n`/`--limit` (max results, 0=all).
-Matches content + embed text (title, description, footer, author, fields).
+- `--before` and `--after` take a message id (digits), a date (`2025-01-15`), or an RFC 3339 time (`2025-01-15T00:00:00Z`).
+- `search` takes flags only: `-c`/`--channel` (an id or `#name`), `-q`/`--query`, `--scan` (the messages to read, default 100, with pages), and `-n`/`--limit` (the most results, 0 is all).
+- `search` finds the text in the content and in the embed text (title, description, footer, author, and fields).
 
 ## Read a conversation
 
 Read the earlier messages of a channel or a thread with `message list`. A thread id is a channel id, so give the thread id as the channel.
 
 ```bash
-discord-cli message list <thread_id> --limit 50
-discord-cli message list <thread_id> --limit 50 --before <message_id>
+discord-cli message list --limit 50 <thread_id>
+discord-cli message list --limit 50 --before <message_id> <thread_id>
 ```
 
 Use `--before` with the oldest message id that you have to read older messages. Use `--after` to read newer messages.
@@ -63,16 +72,16 @@ discord-cli reaction add <channel_id> <msg_id> 👍
 discord-cli reaction add <channel_id> <msg_id> fire:123456   # custom emoji
 discord-cli reaction remove <channel_id> <msg_id> 👍
 discord-cli reaction list <channel_id> <msg_id>
-discord-cli reaction users <channel_id> <msg_id> 👍 --limit 50
+discord-cli reaction users --limit 50 <channel_id> <msg_id> 👍
 ```
 
 ## Threads
 
 ```bash
-discord-cli thread create <channel_id> <msg_id> "thread name" --auto-archive 60
+discord-cli thread create --auto-archive 60 <channel_id> <msg_id> "thread name"
 discord-cli thread list <guild_id>                    # active threads
-discord-cli thread list <channel_id> --archived       # archived threads
-discord-cli thread send <thread_id> "text" --file ./f.txt
+discord-cli thread list --archived <channel_id>       # archived threads
+discord-cli thread send --file ./f.txt <thread_id> "text"
 discord-cli thread archive <thread_id>
 discord-cli thread unarchive <thread_id>
 discord-cli thread rename <thread_id> "new name"
@@ -80,87 +89,44 @@ discord-cli thread add-member <thread_id> <user_id>
 discord-cli thread remove-member <thread_id> <user_id>
 ```
 
-## Channels
+## Channels and servers
 
 ```bash
-discord-cli channel list                              # all guilds
-discord-cli channel list --server <guild_id>          # one guild
+discord-cli channel list                              # all servers
+discord-cli channel list --server <guild_id>          # one server
 discord-cli channel info <channel_id>
-discord-cli channel create <guild_id> "name" --type text --topic "desc"   # text|voice|category|forum
-discord-cli channel edit <channel_id> --name "new" --topic "t" --slowmode 5 --nsfw
+discord-cli channel create --type text --topic "desc" <guild_id> "name"   # text|voice|category|forum
+discord-cli channel edit --name "new" --topic "t" --slowmode 5 --nsfw <channel_id>
 discord-cli channel delete <channel_id>
-discord-cli channel typing <channel_id>               # "bot is typing…" (~10s; re-call to extend)
+discord-cli server list --counts                      # the servers of the bot, with member counts
+discord-cli server info <server_id>
 ```
 
-Typing uses `POST /channels/{id}/typing` (no body). Indicator expires after ~10s; there is no stop endpoint. Thread IDs and DM channel IDs work. Use before a slow reply (re-fire every ~8–10s on long work):
+## Typing
+
+`channel typing` shows "bot is typing…" for about 10 seconds. It calls `POST /channels/{id}/typing` (no body). Discord has no stop call. A thread id and a DM channel id also work. Call it before a slow reply, and call it again each 8 to 10 seconds during long work:
 
 ```bash
 discord-cli channel typing "$CHANNEL"
-# ... compute answer ...
+# ... make the answer ...
 discord-cli message send "$CHANNEL" "here's the answer"
 ```
 
-`--json` prints `{"channel_id":"...","ok":true}`.
+`discord-cli --json channel typing <channel_id>` prints `{"channel_id":"...","ok":true}`.
 
-## Listen (Gateway)
+<!-- standalone -->
 
-Real-time event stream via WebSocket. Outputs JSONL to stdout.
+To read live gateway events outside Trebi, read [listen](references/listen.md).
 
-```bash
-discord-cli listen                                                          # all events
-discord-cli listen --events messages,reactions --server <guild_id> --channel <channel_id>
-discord-cli listen --events messages,threads --server <guild_id> --channel <parent_channel_id>
-discord-cli listen --include-bots
-```
-
-Event categories: `messages`, `reactions`, `members`, `voice`, `threads` (default: all).
-
-| Category   | Discord `t` values |
-|------------|--------------------|
-| `messages` | `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` |
-| `reactions`| `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` |
-| `members`  | `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` |
-| `voice`    | `VOICE_STATE_UPDATE` |
-| `threads`  | `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_LIST_SYNC`, `THREAD_MEMBER_UPDATE` |
-
-The `messages` category requests **guild + DM** intents (`GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT`), so DMs to the bot appear as `MESSAGE_CREATE` with empty/`null` `guild_id`.
-
-`threads` needs only the **GUILDS** intent (always enabled). Use it for thread lifecycle; message content in threads still comes under `messages` (with `channel_id` = thread id).
-
-Each line is `{"t":"<EVENT_TYPE>","d":{...}}` (Discord dispatch shape). Bot messages are filtered out unless `--include-bots` (thread lifecycle events have no author and are never bot-filtered).
-
-**Thread messages + `parent_id` enrichment:**
-Discord sets `d.channel_id` to the **thread id** for messages in threads (not the parent). The CLI injects `d.parent_id` on `MESSAGE_*` and `MESSAGE_REACTION_*` when it knows the channel is a thread (from gateway `THREAD_*` / thread `CHANNEL_*` cache, or one REST `GET /channels/{id}`). Parent-channel messages have no `parent_id`.
-
-```json
-// message in a thread under #marketing-sling
-{"t":"MESSAGE_CREATE","d":{"id":"...","channel_id":"<thread_id>","parent_id":"1502847711018356766","guild_id":"...","content":"...","author":{...}}}
-
-// message in the parent text channel (no parent_id)
-{"t":"MESSAGE_CREATE","d":{"id":"...","channel_id":"1502847711018356766","guild_id":"...","content":"...","author":{...}}}
-```
-
-Jobi check: `!!event.d.parent_id` ⇒ message/reaction is in a thread; reply with `event.d.channel_id` (thread id). Parent text channel is `event.d.parent_id`.
-
-**Filters (client-side after receive):**
-- `--server` — guild_id must match (drops DMs).
-- `--channel` — that channel **and its child threads**. Message/reaction events whose `channel_id` is a thread under the parent pass; `THREAD_*` events match on thread `id` or `parent_id`. Parent map is built from gateway `THREAD_*` / thread-typed `CHANNEL_*` events; unknown thread ids may be resolved once via REST `GET /channels/{id}`.
-
-Jobi / marketing-channel example (parent + threads under `#marketing-sling`):
-
-```bash
-discord-cli listen --events messages,threads \
-  --server 1053623890653499413 \
-  --channel 1502847711018356766
-```
-
-## Global Flags
-
-```bash
-discord-cli --token <token> ...       # override token
-discord-cli --json ...                # JSON output (alias: -j)
-```
+<!-- /standalone -->
 
 ## As a Trebi channel
 
-`discord-cli serve` speaks the `trebi-connector/1` protocol on stdin and stdout. The Trebi daemon starts it and gives the token in `DISCORD_TOKEN`. Do not run it by hand, except `discord-cli serve --sandbox`, which runs the same adapter over a fake Discord for tests. The bot needs the Message Content intent.
+Trebi starts `discord-cli serve`, which speaks the `trebi-connector/1` protocol on stdin and stdout, and gives the token in `DISCORD_TOKEN`. Do not run it yourself. `discord-cli serve --sandbox` runs the same adapter over a fake Discord, for tests. The bot needs the Message Content intent.
+
+- Events: `message` (a new message) and `reaction` (a reaction on a message). The room of a message in a thread is the parent channel, and the thread is the thread id.
+- Rooms: `rooms.list` lists the text channels of each server and the known DMs. `rooms.open` opens the DM with a user id.
+- Threads: `threads` lists the active threads of a channel, then its archived public threads. `threads.create` and `threads.archive` make and close a thread.
+- Messages: `history` reads earlier messages, and `replay` sends the messages that came during a stop (not the reactions). `edit` changes a sent message. With `replies`, an event of a reply has the id of the quoted message, and a send can reply to a message.
+- `typing` shows the typing indicator. `seen` adds the 👀 reaction, because a bot has no read receipts. `reactions` adds a reaction.
+- Files: `attachments.in` (files on received messages), `attachments.out` (files on sent messages), and `attachments.get` (download a file of a message).

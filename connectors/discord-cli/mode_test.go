@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trebi-ai/trebi-connectors/connectors/discord-cli/cmd"
 	"github.com/trebi-ai/trebi-connectors/sdk"
 )
 
@@ -115,5 +116,84 @@ func TestStandalone(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(h, ".cli-tools", "discord-cli", "config.json"))
 	if err != nil || !strings.Contains(string(b), "saved-token") {
 		t.Fatalf("auth set must write the config file: %s %v", b, err)
+	}
+}
+
+// badHome makes a HOME with a config file that does not parse and no .env
+// file, and makes it the working folder.
+func badHome(t *testing.T) {
+	t.Helper()
+	h := home(t)
+	if err := os.Remove(filepath.Join(h, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h, ".cli-tools", "discord-cli", "config.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkills(t *testing.T) {
+	badHome(t)
+	if _, err := run(t, "auth", "show"); err == nil {
+		t.Fatal("auth show must fail with a bad config file")
+	}
+	for _, args := range [][]string{
+		{"skills"},
+		{"skills", "--json"},
+		{"skills", "listen"},
+		{"skills", "commands"},
+		{"skills", "commands", "message"},
+		{"skills", "commands", "message", "send"},
+	} {
+		out, err := run(t, args...)
+		if err != nil || out == "" {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	out, _ := run(t, "skills")
+	if !strings.Contains(out, "run `discord-cli skills listen`") || !strings.Contains(out, "discord-cli skills commands") {
+		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
+	}
+	if _, err := run(t, "skills", "nope"); err == nil {
+		t.Fatal("skills nope must fail")
+	}
+}
+
+func TestSkillsValidate(t *testing.T) {
+	if err := cmd.NewSkill(newApp()).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsTrebiMode(t *testing.T) {
+	badHome(t)
+	state := t.TempDir()
+	t.Setenv("TREBI_STATE_DIR", state)
+	if _, err := run(t, "--token", "x", "skills"); err != nil {
+		t.Fatalf("skills must skip the root Before: %v", err)
+	}
+	out, err := run(t, "skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"--token", "auth set", "skills listen", "config.json"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills has %q", s)
+		}
+	}
+	out, err = run(t, "skills", "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"--token", "`listen`", "`serve`"} {
+		if strings.Contains(out, s) {
+			t.Errorf("skills commands has %q", s)
+		}
+	}
+	if _, err := run(t, "skills", "listen"); err == nil {
+		t.Error("skills listen must fail: the topic is standalone")
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("skills wrote the state folder: %v", entries)
 	}
 }

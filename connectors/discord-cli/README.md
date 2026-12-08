@@ -57,13 +57,14 @@ The rules for all connector programs are in "Adapter folder contract" in `../../
 # Send a message
 ./discord-cli message send <channel_id> "hello world"
 
-# Send with an embed and a file
-./discord-cli message send <channel_id> "see attached" \
+# Send with an embed and a file. Flags go before the positional arguments:
+# the CLI ignores a flag after them.
+./discord-cli message send \
     --embed-title "Report" --embed-desc "weekly stats" \
-    --file ./report.pdf
+    --file ./report.pdf <channel_id> "see attached"
 
 # List recent messages (paginates by snowflake; --before/--after accept ID, RFC3339, or YYYY-MM-DD)
-./discord-cli message list <channel_id> --limit 50 --before 2026-05-01
+./discord-cli message list --limit 50 --before 2026-05-01 <channel_id>
 
 # Reply
 ./discord-cli message reply <channel_id> <message_id> "thanks!"
@@ -83,12 +84,12 @@ The rules for all connector programs are in "Adapter folder contract" in `../../
 # Channels
 ./discord-cli channel list                       # all guilds
 ./discord-cli channel list --server <guild_id>
-./discord-cli channel create <guild_id> announcements --type text --topic "..."
+./discord-cli channel create --type text --topic "..." <guild_id> announcements
 ./discord-cli channel typing <channel_id>        # typing indicator (~10s)
 
 # Servers (guilds)
 ./discord-cli server list --counts
-./discord-cli server info <guild_id> --counts
+./discord-cli server info --counts <guild_id>
 
 # Real-time gateway events (JSONL on stdout, status on stderr)
 ./discord-cli listen --events messages,reactions --server <guild_id>
@@ -115,7 +116,7 @@ The rules for all connector programs are in "Adapter folder contract" in `../../
 | `server` (alias `guild`) | `list`, `info` |
 | `listen` | Stream gateway events as JSONL |
 
-Run `./discord-cli <command> --help` for full subcommand listings.
+Run `./discord-cli <command> --help` for full subcommand listings. `./discord-cli skills` prints the skill for agents, and `./discord-cli skills commands` shows each command. It needs no token. The skill source is `../../catalog/discord/skill/`.
 
 ## Layout
 

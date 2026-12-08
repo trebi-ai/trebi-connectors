@@ -38,7 +38,7 @@ func ReactionCommand() *cli.Command {
 				Usage:     "List users who reacted with an emoji",
 				ArgsUsage: "<channel_id> <message_id> <emoji>",
 				Flags: []cli.Flag{
-					&cli.IntFlag{Name: "limit", Value: 25},
+					&cli.IntFlag{Name: "limit", Value: 25, Usage: "number of users"},
 				},
 				Action: reactionUsers,
 			},
