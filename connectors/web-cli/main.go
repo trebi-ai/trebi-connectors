@@ -29,7 +29,7 @@ func newApp() *cli.App {
 		Name:     "web-cli",
 		Usage:    "Read RSS and Atom feeds and web pages, and watch them for changes",
 		Version:  version,
-		Commands: []*cli.Command{cmd.ReadCommand(version), cmd.ServeCommand(version)},
+		Commands: []*cli.Command{cmd.ReadCommand(version), cmd.ServeCommand(version), cmd.SkillsCommand()},
 	}
 }
 

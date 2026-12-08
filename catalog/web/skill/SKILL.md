@@ -16,17 +16,25 @@ In Trebi, the connection has two inputs:
 - "Web addresses" (`WEB_URLS`): one address on each line. A feed address (RSS 2.0, RSS 1.0, or Atom) gives `entry` events. Another address is a page and gives `state.changed` events. To watch only a part of a page, put a CSS selector after the address: `https://shop.example/lamp #price`.
 - "Check every" (`WEB_EVERY`): the interval, for example `30m` or `2h`. The default is `30m`. The minimum is `10m`.
 
+<!-- standalone -->
+
 On its own, `web-cli serve` reads the same env names and keeps its state in `~/.cli-tools/web-cli/`.
 
-## Commands
+<!-- /standalone -->
 
-| Command | What it does |
-|---|---|
-| `web-cli read <url> [--selector <css>] [--json]` | Read one address once: the entries of a feed, or the text of a page. |
-| `web-cli serve [--sandbox]` | Serve the `trebi-connector/1` protocol for Trebi. `--sandbox` uses a fake site in the same process. |
-| `web-cli --version` | Show the version. |
+In Trebi, Trebi runs `web-cli serve` for the events. A job does not run it. `serve --sandbox` uses a fake site in the same process, for the checks.
 
-Use `read` to test an address and a selector before you add them to the connection.
+## Read an address now
+
+`read` reads one address once: the entries of a feed, or the text of a page. Add `--selector` (`-s`) with a CSS selector to read only a part of a page. Add `--json` (`-j`) to get JSON. Use `read` to test an address and a selector before you add them to the connection.
+
+```bash
+web-cli read https://blog.golang.org/feed.atom
+web-cli read https://shop.example/lamp --selector '#price'
+web-cli read --json https://news.example/rss.xml
+```
+
+Run `web-cli skills commands read` to see all flags. Run `web-cli --version` to see the version.
 
 ## Events
 
@@ -36,11 +44,3 @@ Use `read` to test an address and a selector before you add them to the connecti
 The first check of an address sends no event: it records the entries and the text. Then each check sends the new entries, oldest first, and one `state.changed` when the text is different. Scripts and styles are not part of the text.
 
 When no address can be read, the connection shows an error with the reason. It goes back to connected after the next good check.
-
-## Examples
-
-```bash
-web-cli read https://blog.golang.org/feed.atom
-web-cli read https://shop.example/lamp --selector '#price'
-web-cli read --json https://news.example/rss.xml
-```

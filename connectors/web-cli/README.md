@@ -1,6 +1,6 @@
 # web-cli
 
-A small Go CLI that reads RSS and Atom feeds and the text of web pages. Its `serve` command is the Trebi adapter that checks each address at an interval. A feed gives one `entry` event for each new entry. A page gives `state.changed` when its text, or the text of a CSS selector, changes. The catalog entry `catalog/web` uses it. The skill is `catalog/web/skill/SKILL.md`.
+A small Go CLI that reads RSS and Atom feeds and the text of web pages. Its `serve` command is the Trebi adapter that checks each address at an interval. A feed gives one `entry` event for each new entry. A page gives `state.changed` when its text, or the text of a CSS selector, changes. The catalog entry `catalog/web` uses it. The skill is `catalog/web/skill/SKILL.md`. `web-cli skills` prints it with the command reference, and needs no network.
 
 ## Build
 
