@@ -24,6 +24,155 @@ The daemon gives each connection two folders. `TREBI_STATE_DIR` holds durable da
 - An adapter that implements `FolderUser` gets the folders in `UseFolders(t)` before the first request.
 - When a required input is not set, return `sdk.MissingInput{Name: "DISCORD_TOKEN", Label: "Bot token"}` from `Initialize`. `Serve` answers `initialize`, sends `status` `auth_required` with reason `missing_input`, and does not start `Runner.Run`. The process stays alive and answers `ping`, `auth/status`, and `shutdown`. Each other request answers `auth_required`. The daemon then shows the setup form and does not restart the program in a loop.
 
+## Skills
+
+The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skills` command of a connector program. It prints the guide (`SKILL.md`), the topics (`references/*.md`), and a command reference that it makes from the command tree of the program. It uses no CLI library and no YAML library. The contract is rule 12 of "Adapter folder contract" in `../CLAUDE.md`.
+
+```go
+s := &skills.Skill{
+	Bin:            "example-cli",
+	Version:        version,
+	Files:          skill.Files(), // SKILL.md and references/*.md
+	Root:           skillTree(app), // a converter below
+	Marks:          skills.Marks{"serve": {skills.Hidden}, "listen": {skills.Standalone}, "--token": {skills.Standalone}, "item create": {skills.Core}},
+	OmitStandalone: trebiMode,      // _, ok := sdk.FromEnv()
+}
+err := s.Run(w, args) // args: the words after `skills`
+```
+
+- `Run` parses its own arguments: `[--raw] [--json] [-h|--help] [<topic> | commands [path...] | export <dir>]`. The CLI command must not parse flags.
+- `Validate` loads the files and checks the layout, the topic names, the topic frontmatter, the `<!-- standalone -->` blocks, the relative links, and the mark keys. It does not check the sizes; `catalogctl` checks them against `MaxGuideSize`, `MaxTopicSize`, and `MaxTopics`.
+- `Topics` lists the topics. `Doc` gives the value of `--json`: `{bin, version, topics, commands}`, with all nodes and their effective marks.
+- `Export(files, dir)` writes the skill folder byte for byte and deletes each other `*.md` in `dir/references/`.
+- `Requested(os.Args)` is true for `<bin> skills`. Use it in `main` to skip a config load.
+- When `skills` prints a file, it changes each relative link to a topic into "run `<bin> skills <topic>`".
+
+`Marks` maps a key to its marks. A key is a path of command names from the root, with one space between names (`"work-item comment create"`). A flag key ends with the long flag (`"--api-key"` for a root flag, `"listen --since"`). A mark on a group applies to each node and flag under it.
+
+| Mark | Effect |
+|---|---|
+| `hidden` | The reference never shows the node or flag, for example `serve` and `skills`. `Command.Hidden` has the same effect. |
+| `standalone` | The reference does not show the node or flag when `OmitStandalone` is true, for example `listen`, `auth set`, and `--token`. |
+| `core` | The guide must show the command with an example. Pick 5 to 15 leaves. |
+
+`--json` always gives the full tree, also the hidden and standalone nodes, with their marks. The consumer filters the tree.
+
+### Convert the command tree
+
+Copy the converter for your CLI library into the program. Each converter skips the `help` and `completion` commands, the `help` and `version` flags, and the hidden flags. `TestSkills` in the program and the catalog checks find a bad converter.
+
+urfave/cli v2:
+
+```go
+func skillTree(app *cli.App) skills.Command {
+	return skills.Command{
+		Name: app.Name, Usage: app.Usage, ArgsUsage: app.ArgsUsage,
+		Flags: skillFlags(app.Flags), Commands: skillCommands(app.Commands),
+	}
+}
+
+func skillCommands(cmds []*cli.Command) []skills.Command {
+	var out []skills.Command
+	for _, c := range cmds {
+		if c.Name == "help" || c.Name == "completion" {
+			continue
+		}
+		out = append(out, skills.Command{
+			Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
+			Flags: skillFlags(c.Flags), Commands: skillCommands(c.Subcommands),
+		})
+	}
+	return out
+}
+
+func skillFlags(flags []cli.Flag) []skills.Flag {
+	var out []skills.Flag
+	for _, f := range flags {
+		names := f.Names()
+		if names[0] == "help" || names[0] == "version" {
+			continue
+		}
+		if v, ok := f.(cli.VisibleFlag); ok && !v.IsVisible() {
+			continue
+		}
+		sf := skills.Flag{Name: names[0], Aliases: names[1:]}
+		if d, ok := f.(cli.DocGenerationFlag); ok {
+			sf.Usage, sf.TakesValue = d.GetUsage(), d.TakesValue()
+		}
+		if r, ok := f.(cli.RequiredFlag); ok {
+			sf.Required = r.IsRequired()
+		}
+		out = append(out, sf)
+	}
+	return out
+}
+```
+
+urfave/cli v3 (`skillFlags` is the same as for v2):
+
+```go
+func skillTree(c *cli.Command) skills.Command {
+	return skills.Command{
+		Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
+		Flags: skillFlags(c.Flags), Commands: skillCommands(c.Commands),
+	}
+}
+
+func skillCommands(cmds []*cli.Command) []skills.Command {
+	var out []skills.Command
+	for _, c := range cmds {
+		if c.Name != "help" && c.Name != "completion" {
+			out = append(out, skillTree(c))
+		}
+	}
+	return out
+}
+```
+
+cobra. The persistent flags of the root become root flags. The words of `Use` after the first word become `ArgsUsage`.
+
+```go
+func skillTree(root *cobra.Command) skills.Command {
+	t := skillCommand(root)
+	t.Flags = append(skillFlags(root.PersistentFlags()), t.Flags...)
+	return t
+}
+
+func skillCommand(c *cobra.Command) skills.Command {
+	t := skills.Command{Name: c.Name(), Aliases: c.Aliases, Usage: c.Short, Hidden: c.Hidden}
+	if _, args, ok := strings.Cut(c.Use, " "); ok {
+		t.ArgsUsage = strings.TrimSpace(args)
+	}
+	t.Flags = skillFlags(c.LocalNonPersistentFlags())
+	for _, sub := range c.Commands() {
+		if sub.Name() != "help" && sub.Name() != "completion" {
+			t.Commands = append(t.Commands, skillCommand(sub))
+		}
+	}
+	return t
+}
+
+func skillFlags(fs *pflag.FlagSet) []skills.Flag {
+	var out []skills.Flag
+	fs.VisitAll(func(f *pflag.Flag) {
+		if f.Hidden || f.Name == "help" || f.Name == "version" {
+			return
+		}
+		sf := skills.Flag{Name: f.Name, Usage: f.Usage, TakesValue: f.NoOptDefVal == ""}
+		if f.Shorthand != "" {
+			sf.Aliases = []string{f.Shorthand}
+		}
+		if req := f.Annotations[cobra.BashCompOneRequiredFlag]; len(req) > 0 && req[0] == "true" {
+			sf.Required = true
+		}
+		out = append(out, sf)
+	})
+	return out
+}
+```
+
+`.claude/skills/connector-authoring/SKILL.md` ("The `skills` command") has the `internal/skill` package, the `skills` command, and the test.
+
 ## The adapter
 
 ```go
@@ -190,6 +339,8 @@ Use it in SDK tests and as an example. A connector program does not use it for `
 - `Conn.LogIn(method)` runs the login of `trebi connector conformance`: `auth/begin`, an answer to a first step with fields (`sdktest.Answer`: the default, else the first choice, else `sandbox`), and the wait for `auth/done`.
 
 ## Versions
+
+`sdk/v0.14.0` adds the package `sdk/skills`, the `<bin> skills` command. See "Skills".
 
 `sdk/v0.13.0` adds `Room.ParentID`, the id of the parent of a room (for example the server of a Discord channel). It goes in the field `parent_id`.
 

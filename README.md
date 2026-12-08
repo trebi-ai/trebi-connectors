@@ -6,7 +6,7 @@ Connectors for [Trebi](https://github.com/trebi-ai/trebi) that live outside the 
 
 | Folder | What it is |
 |---|---|
-| `catalog/` | One folder per connector: `trebi-connector.yaml`, `skill/`, and event schemas. Trebi writes and reviews every entry. |
+| `catalog/` | One folder per connector: `trebi-connector.yaml`, `skill/SKILL.md` and optional `skill/references/*.md`, and event schemas. Trebi writes and reviews every entry. |
 | `schema/` | The manifest JSON Schema. It is vendored byte-identical from `trebi/internal/connectors/manifest/schema.json`. Do not edit it here. |
 | `sdk/` | The Go SDK for `trebi-connector/1` (module `github.com/trebi-ai/trebi-connectors/sdk`). See `sdk/README.md`. |
 | `connectors/` | The source of the programs that the catalog builds and hosts: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, and `infisical-cli`. Each is a normal CLI plus a `serve` command that speaks the protocol. See `connectors/README.md`. |
@@ -16,7 +16,7 @@ Connectors for [Trebi](https://github.com/trebi-ai/trebi) that live outside the 
 ## Add or change a catalog entry
 
 1. Add or edit `catalog/<name>/trebi-connector.yaml`. The folder name is the `name` field.
-2. Put the skill in `catalog/<name>/skill/SKILL.md`. This is the only copy of the skill that you edit, also for a CLI in `connectors/`. A program with a `skill` command keeps a byte-identical copy in `connectors/<cli>/internal/skill/SKILL.md`, and `scripts/validate.sh` fails when it differs.
+2. Put the skill in `catalog/<name>/skill/`: `SKILL.md` and optional `references/*.md`. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs.
 3. Bump `version` for each change. A published version is immutable.
 4. Run `scripts/validate.sh`. Add `--conformance` to run `trebi connector conformance --manifest catalog/<name>` on each entry. It needs a `trebi` with that command on `PATH`.
 

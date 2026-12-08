@@ -48,7 +48,7 @@ channel:
 - `channel.features` and `channel.limits` must match what `initialize` returns. The adapter must not promise more than the manifest.
 - List every type that the program sends in `events.types`, with a short `description`. The user selects the types to receive on the Events tab. Trebi drops an event of a type that is not in the list, and the conformance check fails on it.
 - Use one type for each kind of event. Keep a busy type apart from a rare one, so that the user can skip the busy one alone. Do not filter events in the program; the user chooses.
-- Put the skill for the agent in `catalog/<name>/skill/SKILL.md`. It is the only copy that you edit. A program with a `skill` command keeps a byte-identical copy in `connectors/<cli>/internal/skill/SKILL.md`, and `scripts/validate.sh` fails when it differs.
+- Put the skill for the agent in `catalog/<name>/skill/`: `SKILL.md` and optional `references/*.md`. `skill/` is the only copy that you edit. The program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs. See section 8.
 
 ## 2. The config package: two modes in one place
 
@@ -160,13 +160,96 @@ Always list `poll` or `stream` in `modes`. A user without a Trebi Cloud link has
 - A standalone test: unset each `TREBI_*` variable and set `HOME` to a temp folder. The program must use its standalone defaults in their order.
 - A restore test: copy the state folder to a new path, start again, and check that the login and the dedupe stay.
 
-## 8. Build
+## 8. The `skills` command
+
+Each program prints its own skill with `<cli> skills`. Rule 12 of "Adapter folder contract" in `CLAUDE.md` is the contract. The package `sdk/skills` does the work. Read "Skills" in `sdk/README.md` first.
+
+### The `internal/skill` package
+
+The program embeds a copy of the catalog folder, because `go:embed` cannot read outside the module.
+
+```go
+// Package skill holds a copy of catalog/example/skill. Edit the catalog
+// folder, then run go generate ./internal/skill.
+package skill
+
+import (
+	"embed"
+	"io/fs"
+)
+
+//go:generate sh -c "rm -rf files && cp -R ../../../../catalog/example/skill files"
+
+//go:embed files
+var files embed.FS
+
+// Files gives the skill folder: SKILL.md and references/*.md.
+func Files() fs.FS {
+	sub, err := fs.Sub(files, "files")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+```
+
+### The command
+
+- Copy the converter for your CLI library from `sdk/README.md` into the program. Do not write the tree by hand.
+- Turn off flag parsing on the `skills` command: `SkipFlagParsing: true` in urfave/cli, `DisableFlagParsing: true` in cobra. `Skill.Run` parses its own arguments, also `--help`.
+- Set `OmitStandalone` in Trebi mode (`_, ok := sdk.FromEnv()`) and in each other managed mode of the program.
+- Mark `serve` and `skills` `hidden`. Mark `standalone` each command and flag that Trebi mode refuses or does not need (`listen`, `auth set`, `--token`). Mark `core` the 5 to 15 leaves that the guide shows with an example.
+
+```go
+var skillMarks = skills.Marks{
+	"serve":       {skills.Hidden},
+	"skills":      {skills.Hidden},
+	"auth set":    {skills.Standalone},
+	"--token":     {skills.Standalone},
+	"item list":   {skills.Core},
+	"item create": {skills.Core},
+}
+
+func newSkill(root *cli.Command) *skills.Skill {
+	_, trebi := sdk.FromEnv()
+	return &skills.Skill{Bin: "example-cli", Version: version, Files: skill.Files(), Root: skillTree(root), Marks: skillMarks, OmitStandalone: trebi}
+}
+
+func SkillsCommand() *cli.Command {
+	return &cli.Command{
+		Name:            "skills",
+		Usage:           "Print the skill and the command reference. It needs no login",
+		ArgsUsage:       "[--raw] [--json] [<topic> | commands [path...] | export <dir>]",
+		SkipFlagParsing: true,
+		Action: func(ctx context.Context, c *cli.Command) error {
+			return newSkill(c.Root()).Run(c.Root().Writer, c.Args().Slice())
+		},
+	}
+}
+```
+
+### No config for `skills`
+
+`skills` needs no login, no config, no network, and no state. Skip each config load for it:
+
+- In the root `Before` hook, return at once when `c.Args().First() == "skills"`.
+- In `main`, skip a config load before the tree is built when `skills.Requested(os.Args)` is true.
+
+### `TestSkills`
+
+Add one test in the package of the command. It does these steps:
+
+- It calls `newSkill(root).Validate()`.
+- It runs `<cli> skills`, `<cli> skills commands`, and `<cli> skills --json` with an empty env, `HOME` set to a temp folder with a broken config file, and the proxy env vars set to `http://127.0.0.1:9`. Each one passes.
+- For each `core` key, it checks that `SKILL.md` has an example that starts with `<cli> <path>`.
+
+## 9. Build
 
 `connectors/<cli>/scripts/build.sh [version] [output]` builds the program for the host platform. The catalog workflow runs it on native runners and stamps the entry version. Keep it working with `-trimpath`. A CGO program needs a C compiler on each runner.
 
 The root `go.work` builds each program against the SDK in the same commit. When you change the SDK, the release steps are in "The SDK" in `README.md`: tag `sdk/vX.Y.Z`, then bump the require in `connectors/*/go.mod` and the `replace` version in `go.work`.
 
-## 9. Version bump
+## 10. Version bump
 
 Bump `version` in `catalog/<name>/trebi-connector.yaml` in the same PR as each change to the entry, its skill, or its program. A published version is immutable. On `main`, the catalog workflow builds and publishes the program of each new version.
 
@@ -193,6 +276,8 @@ Bump `version` in `catalog/<name>/trebi-connector.yaml` in the same PR as each c
 - Each `action` text uses simple words.
 - The fake of `serve --sandbox` registers a webhook and POSTs one signed delivery.
 - Stale platform webhooks of an old URL are deleted on the next `Sync`.
+- `skills` works with an empty env and a broken config file.
+- Each `core` command has an example in the guide.
 
 Then run the checks, and do the conformance check last:
 

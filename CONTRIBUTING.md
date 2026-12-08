@@ -116,7 +116,17 @@ Each item of `setup.inputs` is one value that the user gives when they add a con
 
 ### The skill
 
-`skill/SKILL.md` teaches an agent to use the commands. It is the only copy of the skill that you edit. A program with a `skill` command keeps a byte-identical copy in `connectors/<cli>/internal/skill/SKILL.md`, and `scripts/validate.sh` fails when it differs. Trebi puts it in the run when a job names the connection.
+The skill teaches an agent to do tasks with the connector. Trebi puts the whole `skill/` folder in the run when a job names the connection. `skill/` is the only copy that you edit. A program keeps a byte-identical copy of the whole folder in `connectors/<cli>/internal/skill/files/`. `go generate ./internal/skill` makes it, and `scripts/validate.sh` fails when it differs.
+
+The folder has a short guide and optional topics:
+
+```text
+skill/
+  SKILL.md              the guide, at most 8192 bytes
+  references/
+    planning.md         one topic, at most 10240 bytes
+    setup.md
+```
 
 ```markdown
 ---
@@ -130,10 +140,16 @@ description: Read and update tickets in Example with example-cli. Use when the u
 ...
 ```
 
-- The frontmatter must have `name` and `description`. `scripts/validate.sh` checks both.
+- The frontmatter of `SKILL.md` must have `name` and `description`. `scripts/validate.sh` checks both.
+- Put these items in the guide: what the connector is, the login outside Trebi, the identifiers, the 5 to 10 most common tasks with an example each, and a link to each topic.
+- Put a long or rare subject in a topic: `references/<topic>.md`. Use at most 10 topics, in one level. A topic name matches `^[a-z][a-z0-9-]{0,31}$`. `commands` and `export` are reserved names.
+- Each topic has a frontmatter with a one-line `description:`. Add `standalone: true` to a topic that is only for use outside Trebi, for example the login setup.
+- Link a topic with a relative link: `[planning](references/planning.md)` from `SKILL.md`, `[setup](setup.md)` from another topic. The link must name a file that exists. `<cli> skills` prints the link as "run `<cli> skills planning`".
+- Put text that is only for use outside Trebi between `<!-- standalone -->` and `<!-- /standalone -->`, each marker alone on its line. In Trebi mode, `<cli> skills` leaves out that text.
 - Show real commands with their flags and a short sample of the output.
 - Tell the agent which commands change data, so it can ask before it uses them.
 - Do not tell the agent how to set a credential. Trebi sets it.
+- An entry with a program has no hand-written list of commands. `<cli> skills commands` prints the reference from the program. An actions-only entry (path A) keeps its list of commands, because no program makes one.
 
 ## Auth
 
@@ -214,6 +230,7 @@ The program is a JSON-RPC 2.0 server on stdin and stdout, one message per line. 
 | `<cli> serve` | Speaks the protocol. Trebi starts it from `events.command`. |
 | `<cli> serve --sandbox` | Runs the real adapter over a fake service, with no account and no network. The conformance check uses it. |
 | `<cli> --version` | Prints the version. `install.version_command` uses it. |
+| `<cli> skills` | Prints the skill and the command reference. It needs no login. |
 
 The program obeys the adapter folder contract in `CLAUDE.md`: durable data in `TREBI_STATE_DIR`, temp data in `TREBI_CACHE_DIR`, logs to stderr with no time stamp in Trebi mode, one writer, and a clean stop on `shutdown`.
 
@@ -330,7 +347,7 @@ A channel adds the `channel` block. Each feature in `channel.features` must matc
 - [ ] `version` is new for a change to an entry that exists.
 - [ ] Each required input has a `label`, and no label is an env name.
 - [ ] Each secret input has `secret: true`.
-- [ ] `skill/SKILL.md` has `name` and `description`, and its commands work.
+- [ ] `skill/SKILL.md` has `name` and `description`. Each topic has `description`. Sizes fit. Each topic has a link from SKILL.md.
 - [ ] Each event type has a schema in `schemas/`. A type with a shared schema in `catalog/schemas/` uses a byte-identical copy.
 - [ ] Each type that the program sends is in `events.types` with a `description`.
 - [ ] An entry with `events.subscriptions` lists `poll` or `stream` in `modes`, so it works with no Trebi Cloud link.
