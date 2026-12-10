@@ -23,7 +23,6 @@ require (
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/petermattis/goid v0.0.0-20260918085751-abfca077860b // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/vektah/gqlparser/v2 v2.5.31 // indirect
 	go.mau.fi/libsignal v0.2.2 // indirect
 	go.mau.fi/util v0.11.0 // indirect
@@ -38,5 +37,6 @@ require (
 
 require (
 	github.com/rs/zerolog v1.35.1
-	github.com/trebi-ai/trebi-connectors/sdk v0.14.0
+	github.com/spf13/pflag v1.0.10
+	github.com/trebi-ai/trebi-connectors/sdk v0.15.0
 )
