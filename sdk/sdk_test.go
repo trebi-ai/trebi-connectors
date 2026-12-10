@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +108,49 @@ func TestVendoredContract(t *testing.T) {
 		if !bytes.Equal(a, b) {
 			t.Fatalf("%s differs from trebi: copy it again", e.Name())
 		}
+	}
+}
+
+// TestRoomMembersRoundTrip proves that the room members of the contract
+// decode and that the SDK writes the same bytes back.
+func TestRoomMembersRoundTrip(t *testing.T) {
+	t.Parallel()
+	want := []string{"5511988888888@s.whatsapp.net", "5511999999999@s.whatsapp.net"}
+	var get struct {
+		Result json.RawMessage `json:"result"`
+	}
+	raw, err := os.ReadFile("contract/rooms.get.result.members.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &get); err != nil {
+		t.Fatal(err)
+	}
+	var res RoomResult
+	if err := json.Unmarshal(get.Result, &res); err != nil || !slices.Equal(res.Room.Members, want) {
+		t.Fatalf("rooms/get members %v (err %v)", res.Room.Members, err)
+	}
+	if back, _ := json.Marshal(res); !bytes.Equal(back, get.Result) {
+		t.Fatalf("rooms/get\n got %s\nwant %s", back, get.Result)
+	}
+	var note struct {
+		Params json.RawMessage `json:"params"`
+	}
+	if raw, err = os.ReadFile("contract/event.message.members.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &note); err != nil {
+		t.Fatal(err)
+	}
+	var ev Event
+	if err := json.Unmarshal(note.Params, &ev); err != nil || ev.Room == nil || !slices.Equal(ev.Room.Members, want) {
+		t.Fatalf("event room %+v (err %v)", ev.Room, err)
+	}
+	if back, _ := json.Marshal(ev); !bytes.Equal(back, note.Params) {
+		t.Fatalf("event\n got %s\nwant %s", back, note.Params)
+	}
+	if back, _ := json.Marshal(Room{ID: "r1"}); strings.Contains(string(back), "members") {
+		t.Fatalf("an empty member list must not go on the wire: %s", back)
 	}
 }
 
@@ -235,6 +279,7 @@ func fixtureTypes() map[string]func() any {
 		"event.message":                 func() any { return &Event{} },
 		"event.message.thread":          func() any { return &Event{} },
 		"event.message.bot":             func() any { return &Event{} },
+		"event.message.members":         func() any { return &Event{} },
 		"event.reaction":                func() any { return &Event{} },
 		"status.connected":              func() any { return &Status{} },
 		"status.auth_required":          func() any { return &Status{} },
@@ -275,6 +320,7 @@ func fixtureTypes() map[string]func() any {
 		"rooms.get.request":             func() any { return &RoomParams{} },
 		"rooms.get.result":              func() any { return &RoomResult{} },
 		"rooms.get.result.parent":       func() any { return &RoomResult{} },
+		"rooms.get.result.members":      func() any { return &RoomResult{} },
 		"rooms.open.request":            func() any { return &RoomOpenParams{} },
 		"rooms.open.result":             func() any { return &RoomResult{} },
 		"threads.list.request":          func() any { return &ThreadQuery{} },

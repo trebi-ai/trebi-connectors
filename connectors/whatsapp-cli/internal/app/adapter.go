@@ -297,6 +297,9 @@ func (d *Adapter) handle(ctx context.Context, e sdk.Emitter, evt any) (runState,
 		if v.Name != nil {
 			d.app.storeGroup(types.GroupInfo{JID: v.JID, GroupName: *v.Name})
 		}
+		if len(v.Join) > 0 || len(v.Leave) > 0 {
+			d.app.storeGroupInfo(ctx, v.JID)
+		}
 	case *events.JoinedGroup:
 		d.app.storeGroup(v.GroupInfo)
 	case *events.Connected:
@@ -483,14 +486,14 @@ func (d *Adapter) GetAttachment(ctx context.Context, q sdk.AttachmentQuery) (sdk
 	return at, nil
 }
 
-// room is the room of a stored live message. The name comes from the cache
-// and the store, so that an event never waits for the network.
+// room is the room of a stored live message. The name and the members come
+// from the cache and the store, so that an event never waits for the network.
 func (d *Adapter) room(ctx context.Context, pm wa.ParsedMessage) *sdk.Room {
 	kind := sdk.RoomDM
 	if pm.Chat.Server == types.GroupServer {
 		kind = sdk.RoomGroup
 	}
-	return &sdk.Room{ID: pm.Chat.String(), Name: d.app.knownChatName(ctx, pm.Chat, pm.PeerPushName()), Kind: kind}
+	return &sdk.Room{ID: pm.Chat.String(), Name: d.app.knownChatName(ctx, pm.Chat, pm.PeerPushName()), Kind: kind, Members: d.app.roomMembers(ctx, pm.Chat)}
 }
 
 // Send sends text, a reply, or files. The text is the caption of the first
@@ -682,18 +685,19 @@ func (d *Adapter) storedEvent(ctx context.Context, m store.Message) sdk.Event {
 	} else {
 		d.resolveSender(ctx, sender)
 	}
-	roomName := m.ChatName
-	if roomName == "" {
-		if chat, err := types.ParseJID(m.ChatJID); err == nil && !chat.IsEmpty() {
-			roomName = d.app.knownChatName(ctx, chat, "")
+	room := &sdk.Room{ID: m.ChatJID, Name: m.ChatName, Kind: kind}
+	if chat, err := types.ParseJID(m.ChatJID); err == nil && !chat.IsEmpty() {
+		if room.Name == "" {
+			room.Name = d.app.knownChatName(ctx, chat, "")
 		}
-		if roomName == "" && kind == sdk.RoomDM && !m.FromMe {
-			roomName = sender.Name
-		}
+		room.Members = d.app.roomMembers(ctx, chat)
+	}
+	if room.Name == "" && kind == sdk.RoomDM && !m.FromMe {
+		room.Name = sender.Name
 	}
 	ev := sdk.Event{
 		ID: m.MsgID, Type: "message", TS: sdk.FormatTime(m.Timestamp),
-		Room:   &sdk.Room{ID: m.ChatJID, Name: roomName, Kind: kind},
+		Room:   room,
 		Sender: sender, Text: m.Text, ReplyTo: m.ReplyToID,
 	}
 	if m.MediaType != "" {
@@ -774,9 +778,11 @@ func (d *Adapter) ListRooms(ctx context.Context, q sdk.RoomQuery) (sdk.RoomPage,
 	return page, nil
 }
 
-// GetRoom reads a known chat. An id that is not a JID is an unknown room.
+// GetRoom reads a known chat with its members. An id that is not a JID is
+// an unknown room.
 func (d *Adapter) GetRoom(ctx context.Context, id string) (sdk.Room, error) {
-	if _, err := d.jid(id); err != nil {
+	jid, err := d.jid(id)
+	if err != nil {
 		return sdk.Room{}, sdk.NotFound("no room " + id)
 	}
 	c, err := d.app.db.GetChat(id)
@@ -786,7 +792,9 @@ func (d *Adapter) GetRoom(ctx context.Context, id string) (sdk.Room, error) {
 		}
 		return sdk.Room{}, err
 	}
-	return chatRoom(c), nil
+	r := chatRoom(c)
+	r.Members = d.app.roomMembers(ctx, jid)
+	return r, nil
 }
 
 func chatRoom(c store.Chat) sdk.Room {

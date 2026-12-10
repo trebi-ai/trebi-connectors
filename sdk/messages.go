@@ -252,6 +252,9 @@ type Room struct {
 	Parent         string `json:"parent,omitempty"`
 	ParentID       string `json:"parent_id,omitempty"`
 	LastActivityAt string `json:"last_activity_at,omitempty"`
+	// Members are the people of the room, in the form of Author.ID, without
+	// the account itself. Leave it empty when the adapter does not know them.
+	Members []string `json:"members,omitempty"`
 }
 
 // Thread is one conversation line in a room.

@@ -533,3 +533,60 @@ func TestAdapterStoredSender(t *testing.T) {
 	delete(byID, "M0")
 	check("history", byID)
 }
+
+// TestAdapterRoomMembers proves the members of a room: the phone JIDs of
+// the other people of a group, the peer of a direct chat, and the phone JID
+// of a LID participant. A join updates the members of the next read.
+func TestAdapterRoomMembers(t *testing.T) {
+	f := fakewa.New()
+	brunoLID := types.JID{User: "300000000000003", Server: types.HiddenUserServer}
+	f.AddLID(brunoLID, fakewa.Bruno)
+	f.AddGroup(&types.GroupInfo{JID: group, GroupName: types.GroupName{Name: "Family"},
+		Participants: []types.GroupParticipant{{JID: fakewa.Me}, {JID: fakewa.Ana}, {JID: brunoLID}}})
+	c, _, a := startAdapterAt(t, f, "")
+	waitStatus(t, c, sdk.StateConnected)
+	members := []string{fakewa.Ana.String(), fakewa.Bruno.String()}
+
+	f.Emit(live("R1", group, fakewa.Ana, t0, text("hi all")))
+	if ev := waitEvent(t, c); ev.Room == nil || !reflect.DeepEqual(ev.Room.Members, members) {
+		t.Fatalf("group event room %+v, want members %v", ev.Room, members)
+	}
+	f.Emit(live("R2", peer, peer, t0.Add(time.Second), text("hello")))
+	if ev := waitEvent(t, c); ev.Room == nil || !reflect.DeepEqual(ev.Room.Members, []string{peer.String()}) {
+		t.Fatalf("direct event room %+v, want [%s]", ev.Room, peer)
+	}
+	getRoom := func(jid types.JID) sdk.Room {
+		t.Helper()
+		var res sdk.RoomResult
+		if err := c.Call(sdk.MethodRoomsGet, sdk.RoomParams{Room: jid.String()}, &res); err != nil {
+			t.Fatal(err)
+		}
+		return res.Room
+	}
+	if r := getRoom(group); !reflect.DeepEqual(r.Members, members) {
+		t.Fatalf("rooms/get group %+v", r)
+	}
+	var rep sdk.ReplayResult
+	if err := c.Call(sdk.MethodEventsReplay, sdk.ReplayParams{After: "R1", Limit: 10}, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Events) != 1 || !reflect.DeepEqual(rep.Events[0].Room.Members, []string{peer.String()}) {
+		t.Fatalf("replay %+v", rep.Events)
+	}
+	if got := a.roomMembers(t.Context(), emmaLID); !reflect.DeepEqual(got, []string{emmaLID.String()}) {
+		t.Fatalf("direct chat with an unknown LID: %v", got)
+	}
+
+	carla := types.JID{User: "5511911110003", Server: types.DefaultUserServer}
+	f.AddGroup(&types.GroupInfo{JID: group, GroupName: types.GroupName{Name: "Family"},
+		Participants: []types.GroupParticipant{{JID: fakewa.Me}, {JID: fakewa.Ana}, {JID: brunoLID}, {JID: carla}}})
+	f.Emit(&events.GroupInfo{JID: group, Join: []types.JID{carla}})
+	want := []string{fakewa.Ana.String(), fakewa.Bruno.String(), carla.String()}
+	deadline := time.Now().Add(5 * time.Second)
+	for r := getRoom(group); !reflect.DeepEqual(r.Members, want); r = getRoom(group) {
+		if time.Now().After(deadline) {
+			t.Fatalf("members after a join %v, want %v", r.Members, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

@@ -219,6 +219,24 @@ func (d *DB) ReplaceGroupParticipants(groupJID string, participants []GroupParti
 	return tx.Commit()
 }
 
+// GroupParticipants returns the stored participant JIDs of a group.
+func (d *DB) GroupParticipants(groupJID string) ([]string, error) {
+	rows, err := d.sql.Query(`SELECT user_jid FROM group_participants WHERE group_jid = ? ORDER BY user_jid`, groupJID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var jid string
+		if err := rows.Scan(&jid); err != nil {
+			return nil, err
+		}
+		out = append(out, jid)
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) ListGroups(query string, limit int) ([]Group, error) {
 	if limit <= 0 {
 		limit = 50

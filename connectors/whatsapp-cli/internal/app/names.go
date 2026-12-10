@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -81,6 +82,49 @@ func (a *App) storeGroupInfo(ctx context.Context, group types.JID) {
 		ps = append(ps, store.GroupParticipant{GroupJID: group.String(), UserJID: p.JID.String(), Role: role})
 	}
 	_ = a.db.ReplaceGroupParticipants(group.String(), ps)
+}
+
+// roomMembers returns the people of a chat as phone JIDs, sorted, without
+// the account itself: the peer of a direct chat, or the stored participants
+// of a group. A LID with no known phone JID stays a LID. It uses local data
+// only and returns nil when the members are not known.
+func (a *App) roomMembers(ctx context.Context, chat types.JID) []string {
+	var jids []string
+	switch chat.Server {
+	case types.DefaultUserServer, types.HiddenUserServer:
+		jids = []string{chat.String()}
+	case types.GroupServer:
+		ps, err := a.db.GroupParticipants(chat.String())
+		if err != nil {
+			slog.Warn("read group participants", "jid", chat, "err", err)
+			return nil
+		}
+		jids = ps
+	default:
+		return nil
+	}
+	acct, _ := a.wa.Account()
+	acctLID := a.wa.AccountLID()
+	var out []string
+	for _, raw := range jids {
+		jid, err := types.ParseJID(raw)
+		if err != nil || jid.IsEmpty() {
+			continue
+		}
+		jid = jid.ToNonAD()
+		if !acctLID.IsEmpty() && jid == acctLID {
+			continue
+		}
+		if pn, err := a.wa.PNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
+			jid = pn
+		}
+		if !acct.IsEmpty() && jid == acct {
+			continue
+		}
+		out = append(out, jid.String())
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // resolveMentions sets pm.Mentions from pm.MentionedJIDs and writes each

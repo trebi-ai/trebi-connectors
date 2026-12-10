@@ -355,6 +355,9 @@ func classifyEvent(ctx context.Context, a *App, evt interface{}) (string, string
 			"notify":     v.Notify,
 		}
 	case *events.GroupInfo:
+		if len(v.Join) > 0 || len(v.Leave) > 0 {
+			a.storeGroupInfo(ctx, v.JID)
+		}
 		jid := v.JID.String()
 		var senderStr string
 		if v.Sender != nil {

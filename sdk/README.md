@@ -334,6 +334,8 @@ Use it in SDK tests and as an example. A connector program does not use it for `
 
 ## Versions
 
+`sdk/v0.15.0` adds `Room.Members`, the people of a room in the form of `Author.ID`, without the account itself. It goes in the field `members`. Leave it empty when the adapter does not know the people. The daemon uses it to know who heard each message.
+
 `sdk/v0.14.0` adds the package `sdk/skills`, the `<bin> skills` command. See "Skills".
 
 `sdk/v0.13.0` adds `Room.ParentID`, the id of the parent of a room (for example the server of a Discord channel). It goes in the field `parent_id`.
