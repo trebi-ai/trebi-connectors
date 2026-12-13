@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "catalog/**"
+      - "templates/**"
       - "schema/**"
       - "connectors/**"
       - "tools/catalogctl/**"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "catalog/**"
+      - "templates/**"
       - "schema/**"
       - "scripts/go-build.sh"
       - "scripts/fakes/**"
@@ -181,6 +183,104 @@ jobs:
         # NAMES is split into one argument per entry.
         run: scripts/validate.sh --skills $NAMES
 
+  # Lints the picked template entries with "trebi template lint" of the newest
+  # trebi release. It runs on a push too, and publish needs it. A change in an
+  # entry picks that entry. A change in the schema, the contract fixtures, the
+  # tools, the scripts, or this workflow picks each entry.
+  templates:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    env:
+      HAS_APP_KEY: ${{ secrets.GH_APP_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/catalogctl/go.mod
+          cache: false
+      - name: Pick the entries
+        id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          changed="$(scripts/changed.sh "$BASE")"
+          all=false
+          if grep -qE '^(\*$|schema/|tools/catalogctl/|scripts/(validate|changed)\.sh|\.github/workflows/catalog\.yml)' <<<"$changed"; then
+            all=true
+          fi
+          args=()
+          while IFS=$'\t' read -r name _; do
+            [ -n "$name" ] || continue
+            if [ "$all" = true ] || grep -q "^templates/$name/" <<<"$changed"; then
+              args+=(--template "$name")
+            fi
+          done < <(cd tools/catalogctl && GOWORK=off go run . template-entries --root ../..)
+          echo "templates: ${args[*]-none}"
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "args=${args[*]}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Get a token for the trebi releases
+        id: app
+        if: steps.pick.outputs.run == 'true' && env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: "Iv23liHamBzMshOMTWIG"
+          private-key: ${{ secrets.GH_APP_SECRET }}
+          owner: trebi-ai
+          repositories: trebi
+          permission-contents: read
+      # Same steps as the conformance job. A fork PR gets no secrets and skips
+      # the lint when the public download fails. A push never skips it.
+      - name: Install trebi
+        id: trebi
+        if: steps.pick.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          repo=https://github.com/trebi-ai/trebi
+          dir="$RUNNER_TEMP/trebi"
+          rm -rf "$dir" && mkdir -p "$dir"
+          if [ -n "$GH_TOKEN" ]; then
+            tag="$(gh release view -R trebi-ai/trebi --json tagName -q .tagName)"
+            asset="trebi_${tag#v}_linux_amd64.tar.gz"
+            gh release download "$tag" -R trebi-ai/trebi -D "$dir" -p "$asset" -p SHA256SUMS
+          else
+            if ! tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo/releases/latest")"; then
+              if [ "$EVENT" != pull_request ]; then
+                echo "::error::The trebi release is not available, so the template lint cannot run."
+                exit 1
+              fi
+              echo "::notice::The trebi release is not public and this run has no GH_APP_SECRET. The template lint is skipped. A maintainer runs it before the merge."
+              echo "installed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            tag="${tag##*/}"
+            asset="trebi_${tag#v}_linux_amd64.tar.gz"
+            for f in "$asset" SHA256SUMS; do
+              curl -fsSL --retry 3 -o "$dir/$f" "$repo/releases/download/$tag/$f"
+            done
+          fi
+          (cd "$dir" && grep -E "[[:space:]]\*?${asset}\$" SHA256SUMS | sha256sum -c -)
+          tar -xzf "$dir/$asset" -C "$dir"
+          bin="$(find "$dir" -type f -name trebi | head -n 1)"
+          [ -n "$bin" ] || { echo "::error::$asset has no trebi program"; exit 1; }
+          chmod +x "$bin"
+          echo "$(dirname "$bin")" >> "$GITHUB_PATH"
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+          echo "trebi $tag"
+      - name: Lint the picked templates
+        if: steps.trebi.outputs.installed == 'true'
+        env:
+          ARGS: ${{ steps.pick.outputs.args }}
+        # ARGS is split into one --template flag for each entry.
+        run: scripts/validate.sh --lint $ARGS
+
   # Lists the program archives of each install.catalog entry whose version
   # the published index does not have yet.
   plan:
@@ -283,10 +383,10 @@ jobs:
           overwrite: true
 
   publish:
-    needs: [validate, plan, build]
+    needs: [validate, plan, build, templates]
     if: >-
       !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      needs.validate.result == 'success' && needs.plan.result == 'success' &&
+      needs.validate.result == 'success' && needs.plan.result == 'success' && needs.templates.result == 'success' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 15

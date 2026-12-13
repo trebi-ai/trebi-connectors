@@ -32,6 +32,12 @@ if exists v1/index.json; then
   s3 s3 cp --only-show-errors "s3://$bucket/v1/index.json" "$work/previous.json"
 fi
 
+# Read the previous template index the same way.
+: >"$work/previous-templates.json"
+if exists v1/templates/index.json; then
+  s3 s3 cp --only-show-errors "s3://$bucket/v1/templates/index.json" "$work/previous-templates.json"
+fi
+
 bin_dir="${BIN_DIR:-$work/bin}"
 # Use the published archive of a version that the index does not list yet.
 "$work/catalogctl" pending --root "$root" --previous "$work/previous.json" \
@@ -47,9 +53,27 @@ bin_dir="${BIN_DIR:-$work/bin}"
 
 "$work/catalogctl" build --root "$root" --previous "$work/previous.json" --bin "$bin_dir" --out "$work/out" "$@"
 
+# Build the templates before the first put, so that a template fault
+# publishes nothing.
+"$work/catalogctl" template-build --root "$root" --previous "$work/previous-templates.json" --out "$work/out"
+
 cd "$work/out"
 if [ -d v1/snapshots ]; then
   find v1/snapshots -type f -name '*.tar.gz' | sort | while read -r key; do
+    if exists "$key"; then
+      s3 s3 cp --only-show-errors "s3://$bucket/$key" "$work/published.tar.gz"
+      if cmp -s "$key" "$work/published.tar.gz"; then
+        echo "skip $key (published with the same bytes)"
+        continue
+      fi
+      echo "FAIL $key is published with other bytes; bump the version" >&2
+      exit 1
+    fi
+    put "$key" application/gzip "public, max-age=31536000, immutable"
+  done
+fi
+if [ -d v1/templates/snapshots ]; then
+  find v1/templates/snapshots -type f -name '*.tar.gz' | sort | while read -r key; do
     if exists "$key"; then
       s3 s3 cp --only-show-errors "s3://$bucket/$key" "$work/published.tar.gz"
       if cmp -s "$key" "$work/published.tar.gz"; then
@@ -79,5 +103,10 @@ fi
 for f in v1/index.json v1/index.json.sig; do
   type=application/json
   [ "$f" = v1/index.json.sig ] && type=text/plain
+  put "$f" "$type" "public, max-age=300"
+done
+for f in v1/templates/index.json v1/templates/index.json.sig; do
+  type=application/json
+  [ "$f" = v1/templates/index.json.sig ] && type=text/plain
   put "$f" "$type" "public, max-age=300"
 done

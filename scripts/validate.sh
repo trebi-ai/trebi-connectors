@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Validate the catalog. With no names, it checks every entry.
 #
-#   scripts/validate.sh [--skills] [--conformance] [--no-external-cli] [--check-assets] [name...]
+#   scripts/validate.sh [--skills] [--conformance] [--no-external-cli] [--check-assets] [--lint] [--template name]... [name...]
+#
+# A bare name is a connector name. --template <name> names a template entry
+# in templates/. Each run validates every template entry, or only the named
+# ones when --template is given.
+#
+# --lint builds the bundle of each template entry and runs "trebi template
+# lint" on the bundle and on the folder. It needs a trebi on PATH that has
+# the template lint command.
 #
 # --skills builds the program of each entry with install.catalog and runs
 # "catalogctl skills" on it: the contract of "<bin> skills", the examples of
@@ -25,17 +33,26 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 conformance=0
 skills=0
+lint=0
 external_cli=1
 flags=()
 names=()
-for a in "$@"; do
-  case "$a" in
+templates=()
+while [ $# -gt 0 ]; do
+  case "$1" in
     --conformance) conformance=1 ;;
     --skills) skills=1 ;;
+    --lint) lint=1 ;;
     --no-external-cli) external_cli=0 ;;
     --check-assets) flags+=(--check-assets) ;;
-    *) names+=("$a") ;;
+    --template)
+      [ $# -ge 2 ] || { echo "FAIL --template needs a name" >&2; exit 1; }
+      templates+=("$2")
+      shift
+      ;;
+    *) names+=("$1") ;;
   esac
+  shift
 done
 
 tmp="$(mktemp -d)"
@@ -48,6 +65,45 @@ upstream="$root/../trebi/internal/connectors/manifest/schema.json"
 if [ -f "$upstream" ] && ! cmp -s "$upstream" "$root/schema/trebi-connector.schema.json"; then
   echo "FAIL schema/trebi-connector.schema.json differs from $upstream" >&2
   exit 1
+fi
+
+# The template schema and the contract fixtures are vendored from trebi too.
+upstream="$root/../trebi/internal/templates"
+if [ -d "$upstream" ]; then
+  if [ -f "$upstream/trebi-template.schema.json" ] && ! cmp -s "$upstream/trebi-template.schema.json" "$root/schema/trebi-template.schema.json"; then
+    echo "FAIL schema/trebi-template.schema.json differs from $upstream/trebi-template.schema.json" >&2
+    exit 1
+  fi
+  if [ -d "$upstream/testdata/contract" ] && ! diff -r "$upstream/testdata/contract" "$root/tools/catalogctl/testdata/contract" >/dev/null; then
+    echo "FAIL tools/catalogctl/testdata/contract differs from $upstream/testdata/contract" >&2
+    exit 1
+  fi
+fi
+"$tmp/catalogctl" template-validate --root "$root" ${templates[@]+"${templates[@]}"}
+
+if [ "$lint" = 1 ]; then
+  if ! command -v trebi >/dev/null || ! trebi template lint --help >/dev/null 2>&1; then
+    echo "FAIL trebi on PATH has no \"template lint\" command; install a newer trebi release" >&2
+    exit 1
+  fi
+  "$tmp/catalogctl" template-bundle --root "$root" --out "$tmp/bundles" ${templates[@]+"${templates[@]}"} >/dev/null
+  lint_failed=()
+  while IFS=$'\t' read -r name version _; do
+    [ -n "$name" ] || continue
+    ok=1
+    for target in "$tmp/bundles/$name-$version.trebi-template" "$root/templates/$name"; do
+      if ! result="$(trebi template lint "$target" 2>&1)"; then
+        echo "$result" >&2
+        ok=0
+        break
+      fi
+    done
+    if [ "$ok" = 1 ]; then echo "ok   $name lint"; else lint_failed+=("$name"); fi
+  done < <("$tmp/catalogctl" template-entries --root "$root" ${templates[@]+"${templates[@]}"})
+  if [ ${#lint_failed[@]} -gt 0 ]; then
+    echo "FAIL template lint: ${lint_failed[*]}" >&2
+    exit 1
+  fi
 fi
 
 bin="$tmp/bin"

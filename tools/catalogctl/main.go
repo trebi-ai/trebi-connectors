@@ -5,6 +5,10 @@
 //	catalogctl skills --bin DIR [name...]
 //	catalogctl pending [--previous FILE|URL]
 //	catalogctl entries
+//	catalogctl template-validate [name...]
+//	catalogctl template-bundle --out DIR [name...]
+//	catalogctl template-build --out DIR [--previous FILE|URL]
+//	catalogctl template-entries [name...]
 //	catalogctl keygen
 package main
 
@@ -42,7 +46,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: catalogctl validate|build|skills|pending|entries|keygen")
+		return errors.New("usage: catalogctl validate|build|skills|pending|entries|template-validate|template-bundle|template-build|template-entries|keygen")
 	}
 	cmd, args := args[0], args[1:]
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -51,8 +55,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	schema := fs.String("schema", "", "the manifest JSON Schema (default: <root>/schema/trebi-connector.schema.json)")
 	github := fs.String("github-url", "https://github.com", "the GitHub base URL for release assets")
 	checkAssets := fs.Bool("check-assets", false, "validate: fail an entry whose github_release assets do not exist")
-	out := fs.String("out", "", "build: the output folder")
-	previous := fs.String("previous", "", "build, pending: the published index.json, as a file or a URL")
+	tschema := fs.String("template-schema", "", "template commands: the bundle JSON Schema (default: <root>/schema/trebi-template.schema.json)")
+	out := fs.String("out", "", "build, template-build, template-bundle: the output folder")
+	previous := fs.String("previous", "", "build, pending, template-build: the published index.json, as a file or a URL (template-build: the template index)")
 	bin := fs.String("bin", "", "build: the folder of the program archives, as <name>/<bin>_<os>_<arch>.tar.gz; skills: the folder of the built programs, as <bin>")
 	baseURL := fs.String("base-url", BaseURL, "build: the public URL of the v1 folder")
 	pub := fs.String("public-key", PublicKey, "build: the expected public key of CATALOG_SIGNING_KEY")
@@ -61,6 +66,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if *schema == "" {
 		*schema = filepath.Join(*root, "schema", "trebi-connector.schema.json")
+	}
+	if *tschema == "" {
+		*tschema = filepath.Join(*root, "schema", "trebi-template.schema.json")
 	}
 	fetch := HTTP{Client: &http.Client{Timeout: 5 * time.Minute}}
 	rc := ReleaseChecker{Fetch: fetch, GitHubURL: *github}
@@ -147,6 +155,87 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		for _, e := range entries {
 			fmt.Fprintf(stdout, "%s\t%s\t%s\n", e.Manifest.Name, e.Manifest.Version, e.Manifest.CatalogBin())
+		}
+		return nil
+	case "template-validate":
+		entries, err := loadTemplates(*root, fs.Args())
+		if err != nil {
+			return err
+		}
+		known, err := connectorNames(*root)
+		if err != nil {
+			return err
+		}
+		return validateTemplates(entries, *tschema, known, stdout)
+	case "template-bundle":
+		if *out == "" {
+			return errors.New("template-bundle: --out is required")
+		}
+		entries, err := loadTemplates(*root, fs.Args())
+		if err != nil {
+			return err
+		}
+		known, err := connectorNames(*root)
+		if err != nil {
+			return err
+		}
+		if err := validateTemplates(entries, *tschema, known, stdout); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(*out, 0o755); err != nil {
+			return err
+		}
+		for _, e := range entries {
+			data, err := e.Bundle()
+			if err != nil {
+				return fmt.Errorf("%s: %w", e.Name(), err)
+			}
+			file := filepath.Join(*out, e.Name()+"-"+e.Publish.Version+".trebi-template")
+			if err := os.WriteFile(file, data, 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "template-build":
+		if *out == "" {
+			return errors.New("template-build: --out is required")
+		}
+		entries, err := loadTemplates(*root, nil)
+		if err != nil {
+			return err
+		}
+		known, err := connectorNames(*root)
+		if err != nil {
+			return err
+		}
+		if err := validateTemplates(entries, *tschema, known, stdout); err != nil {
+			return err
+		}
+		key, err := ParseSigningKey(os.Getenv("CATALOG_SIGNING_KEY"), *pub)
+		if err != nil {
+			return err
+		}
+		data, err := readSource(ctx, fetch, *previous)
+		if err != nil {
+			return fmt.Errorf("previous template index: %w", err)
+		}
+		prev, err := ReadTemplateIndex(data)
+		if err != nil {
+			return err
+		}
+		b := &Builder{BaseURL: *baseURL, Fetch: fetch, Now: time.Now(), Log: stdout}
+		o, err := b.BuildTemplates(ctx, entries, prev)
+		if err != nil {
+			return err
+		}
+		return o.Write(*out, key)
+	case "template-entries":
+		entries, err := loadTemplates(*root, fs.Args())
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", e.Name(), e.Publish.Version, e.Publish.Publisher)
 		}
 		return nil
 	case "keygen":
@@ -243,19 +332,86 @@ func Pending(entries []*Entry, prev *Index) []Build {
 	return out
 }
 
-func readPrevious(ctx context.Context, f Fetcher, src string) (*Index, error) {
-	if src == "" {
+// readSource reads a file or a URL. An empty src gives no bytes.
+func readSource(ctx context.Context, f Fetcher, src string) ([]byte, error) {
+	switch {
+	case src == "":
 		return nil, nil
+	case strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://"):
+		return f.Get(ctx, src)
 	}
-	var data []byte
-	var err error
-	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-		data, err = f.Get(ctx, src)
-	} else {
-		data, err = os.ReadFile(src)
-	}
+	return os.ReadFile(src)
+}
+
+func readPrevious(ctx context.Context, f Fetcher, src string) (*Index, error) {
+	data, err := readSource(ctx, f, src)
 	if err != nil {
 		return nil, fmt.Errorf("previous index: %w", err)
 	}
 	return ReadIndex(data)
+}
+
+// loadTemplates reads templates/<name> for each name, or every entry. A
+// missing templates folder gives no entries.
+func loadTemplates(root string, names []string) ([]*TemplateEntry, error) {
+	dir := filepath.Join(root, TemplateDir)
+	if len(names) == 0 {
+		des, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		for _, d := range des {
+			if d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
+				names = append(names, d.Name())
+			}
+		}
+	}
+	slices.Sort(names)
+	var out []*TemplateEntry
+	for _, n := range names {
+		e, err := LoadTemplate(filepath.Join(dir, n))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", n, err)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// connectorNames lists the entries of the connector catalog.
+func connectorNames(root string) (map[string]bool, error) {
+	des, err := os.ReadDir(filepath.Join(root, "catalog"))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, d := range des {
+		if d.IsDir() && !strings.HasPrefix(d.Name(), ".") && d.Name() != SharedDir {
+			out[d.Name()] = true
+		}
+	}
+	return out, nil
+}
+
+func validateTemplates(entries []*TemplateEntry, schemaPath string, known map[string]bool, w io.Writer) error {
+	schema, err := LoadSchema(schemaPath)
+	if err != nil {
+		return err
+	}
+	bad := 0
+	for _, e := range entries {
+		errs := e.Validate(schema, known)
+		for _, err := range errs {
+			fmt.Fprintf(w, "FAIL template %s: %v\n", e.Name(), err)
+		}
+		if len(errs) > 0 {
+			bad++
+			continue
+		}
+		fmt.Fprintf(w, "ok   template %s %s\n", e.Name(), e.Publish.Version)
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d of %d templates failed", bad, len(entries))
+	}
+	return nil
 }

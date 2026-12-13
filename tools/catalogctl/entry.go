@@ -328,7 +328,7 @@ func (e *Entry) Validate(schema *jsonschema.Resolved) []error {
 	}
 	e.checkSkill(add)
 	e.checkSkillCopy(add)
-	e.checkTree(add)
+	checkTree(e.Dir, maxEntrySize, add)
 	return errs
 }
 
@@ -733,10 +733,11 @@ func Frontmatter(data []byte) (map[string]any, error) {
 	return fm, nil
 }
 
-// checkTree allows only regular files and folders, and bounds the size.
-func (e *Entry) checkTree(add func(string, ...any)) {
+// checkTree allows only regular files and folders under dir, and bounds the
+// size at limit bytes.
+func checkTree(dir string, limit int64, add func(string, ...any)) {
 	var total int64
-	err := filepath.WalkDir(e.Dir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -756,8 +757,8 @@ func (e *Entry) checkTree(add func(string, ...any)) {
 	if err != nil {
 		add("%v", err)
 	}
-	if total > maxEntrySize {
-		add("the entry is %d bytes; the limit is %d", total, maxEntrySize)
+	if total > limit {
+		add("the entry is %d bytes; the limit is %d", total, limit)
 	}
 }
 

@@ -4,9 +4,10 @@ Instructions for humans and coding agents who work in `trebi-connectors`.
 
 ## What this repository is
 
-`trebi-connectors` holds the connectors of [Trebi](https://github.com/trebi-ai/trebi) that live outside the daemon. It is public. It has three parts:
+`trebi-connectors` holds the connectors of [Trebi](https://github.com/trebi-ai/trebi) that live outside the daemon. It is public. It has four parts:
 
 - The public catalog. Trebi writes and reviews every entry. CI signs and publishes it to `catalog.trebi.ai`.
+- The public template catalog: agent templates in `templates/`. Trebi reviews each entry. CI builds one bundle for each version, signs a separate template index, and publishes both to the same bucket. The connector index does not change. A later ticket can rename the repository to `trebi-catalog`.
 - The Go SDK for the `trebi-connector/1` protocol.
 - The source of the programs that the catalog builds: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, and `infisical-cli`.
 
@@ -19,10 +20,13 @@ The daemon owns the protocol, the manifest schema, and the conformance checks. T
 | `catalog/<name>/` | One entry: `trebi-connector.yaml`, `skill/SKILL.md` and optional `skill/references/*.md`, and event schemas in `schemas/`. |
 | `catalog/schemas/` | The shared event schemas, for example `mail.received.json`. It is not an entry. Each entry that sends one of these types keeps a byte-identical copy in its `schemas/` folder; `scripts/validate.sh` checks it. |
 | `schema/` | The manifest JSON Schema, vendored byte-identical from `trebi/internal/connectors/manifest/schema.json`. Do not edit it here. |
+| `templates/<name>/` | One template entry: `trebi-template.yaml` (`version`, `publisher`, `featured`), `TEMPLATE.md`, optional `MEMORY.md`, `jobs/<job>/JOB.md` with its report folder, and `skills/<skill>/**`. The official Trebi templates are here. |
+| `schema/trebi-template.schema.json` | The schema of `manifest.json` in a template bundle, vendored byte-identical from `trebi/internal/templates/trebi-template.schema.json`. Do not edit it here. |
+| `tools/catalogctl/testdata/contract/` | The bundle fixtures, vendored byte-identical from `trebi/internal/templates/testdata/contract/`. Do not edit it here. `catalogctl` tests its manifest and its bundle against them. |
 | `sdk/` | The Go SDK (module `github.com/trebi-ai/trebi-connectors/sdk`). `sdk/contract/` is vendored from `trebi/internal/connectors/protocol/testdata/contract/`. Do not edit it here. |
 | `connectors/<cli>/` | The source of one program: a normal CLI plus a `serve` command that speaks the protocol. `scripts/build.sh [version] [output]` builds it. |
-| `tools/catalogctl/` | Validates the entries, lists the pending builds, and writes and signs `index.json`. |
-| `scripts/` | `validate.sh` checks the catalog. `validate.sh --conformance` runs `trebi connector conformance` on each entry. `publish.sh` uploads to R2. |
+| `tools/catalogctl/` | Validates the entries and the template entries, lists the pending builds, and writes and signs `index.json` and the template index. |
+| `scripts/` | `validate.sh` checks the catalog. `validate.sh --conformance` runs `trebi connector conformance` on each entry. `validate.sh --lint --template <name>` runs `trebi template lint` on each template bundle and folder. `publish.sh` uploads to R2. |
 | `.claude/skills/connector-authoring/` | The skill with the full steps to build a connector program. |
 
 Each `go.mod` and `go.work` pin Go with the line `toolchain go1.26.5`. In workspace mode, Go reads the line in `go.work`. `mise.toml` sets `GOTOOLCHAIN` to the same version, so a shell with mise always runs that Go and downloads it when it is missing. Run `mise trust` once in each new clone or worktree. Without mise, an older local Go downloads and runs the pin, but a newer local Go wins over the line. CI reads the same line (`actions/setup-go@v6`, with `go-version-file` set to `go.mod` or `go.work`). To change the version, change all `toolchain` lines and `mise.toml` together.
@@ -35,6 +39,17 @@ Each `go.mod` and `go.work` pin Go with the line `toolchain go1.26.5`. In worksp
 - A required input has a `label`. The label is the name that the user sees, not an env var name.
 - Run `scripts/validate.sh` before a PR. For an entry with a program, also run `scripts/validate.sh --conformance <name>`.
 - Write all prose in ASD-STE100 Simplified Technical English. Write one paragraph per line, with no hard wraps.
+
+## Rules for a template entry
+
+- The folder name is the template name. It matches `^[a-z0-9][a-z0-9-]{0,63}$`. The names `catalog`, `sources`, `import`, and `check-updates` are reserved.
+- Bump `version` in `trebi-template.yaml` for each change. A published version is immutable: CI refuses other content for a published version.
+- Each tag in `TEMPLATE.md` is in the list `home`, `work`, `developer`, `marketing`. `featured` in `trebi-template.yaml` is a flag, not a tag.
+- Each connector that the template names is in `catalog/`. `email` is built in and always allowed.
+- `id` in `TEMPLATE.md` is only for the publisher `trebi`, and then it is required. It keeps the fixed id of an official template. Do not use the `from` key.
+- Official templates (publisher `trebi`) are built into Trebi. They change in a user build only with a Trebi release. After a change, `scripts/vendor-templates.sh` in `trebi` copies the published files.
+- Run `scripts/validate.sh --lint --template <name>` before a PR. It needs a `trebi` on `PATH` with `template lint`.
+- Do not edit the vendored schema or the contract fixtures here. Change them in `trebi` first.
 
 ## Connectors outside the catalog
 

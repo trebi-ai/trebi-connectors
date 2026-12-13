@@ -390,3 +390,13 @@ A maintainer reads your result and can run the live tests again before the merge
 ## What CI does
 
 A pull request runs `.github/workflows/catalog.yml`. It validates every entry and runs the conformance check with the newest `trebi` release on each entry that the pull request changes. A pull request from a fork runs only after a maintainer approves the run. CI does not have the CLIs that the catalog does not build, so it skips the `actions.cli` suite for those entries. Run the full check on your machine with the CLI installed. When the run cannot download `trebi`, it skips the conformance check and shows a notice. A maintainer then runs the check before the merge. After the merge, CI signs the index and publishes the entry. A user then finds it in the catalog in the Trebi app.
+
+## Contribute a template
+
+A template is an agent that a user can install: instructions, jobs, skills, and optional memory. You can add one to the catalog with a pull request.
+
+1. Add the folder `templates/<name>/` with `trebi-template.yaml`, `TEMPLATE.md`, and the other files that the template needs. `README.md` ("Add or change a template entry") has the layout.
+2. In `trebi-template.yaml`, set `version: 1.0.0`, `publisher` to your name, and `featured: false`. Only Trebi sets `publisher: trebi` and `featured: true`. Do not set `id` in `TEMPLATE.md`.
+3. Use only the tags `home`, `work`, `developer`, and `marketing`. Name only connectors that are in `catalog/`.
+4. Run `scripts/validate.sh --lint --template <name>`.
+5. Open the pull request. A maintainer reviews the template. After the merge, CI publishes it, and the user sees it as "Reviewed" in Trebi.
