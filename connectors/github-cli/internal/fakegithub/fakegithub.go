@@ -79,7 +79,7 @@ func Start() *Server {
 		runs:    map[string][]client.Run{},
 		nextObj: 100,
 	}
-	s.events[AdminRepo] = []client.Event{s.event("1", "PushEvent", AdminRepo)}
+	s.events[AdminRepo] = []client.Event{s.event("30440495582", "PushEvent", AdminRepo)}
 	s.runs[AdminRepo] = []client.Run{run(AdminRepo, 1, "completed", "success")}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
@@ -115,11 +115,14 @@ func (s *Server) Hooks(repo string) []client.Hook {
 	return append([]client.Hook(nil), s.hooks[repo]...)
 }
 
-// AddEvent puts a new event first in the events of a repository.
+// AddEvent puts a new event first in the events of a repository. Each new
+// event has a later time than the events before it.
 func (s *Server) AddEvent(repo, id, typ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.events[repo] = append([]client.Event{s.event(id, typ, repo)}, s.events[repo]...)
+	e := s.event(id, typ, repo)
+	e.CreatedAt = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC).Add(time.Duration(len(s.events[repo])) * time.Second).Format(time.RFC3339)
+	s.events[repo] = append([]client.Event{e}, s.events[repo]...)
 }
 
 func (s *Server) event(id, typ, repo string) client.Event {
@@ -130,6 +133,8 @@ func (s *Server) event(id, typ, repo string) client.Event {
 		e.Payload = json.RawMessage(`{"ref":"refs/heads/main","head":"abc123","commits":[{"sha":"abc123","message":"Fix the build"}]}`)
 	case "IssuesEvent":
 		e.Payload = json.RawMessage(`{"action":"opened","issue":{"number":7,"title":"Crash on start","html_url":"https://github.com/` + repo + `/issues/7","state":"open","user":{"login":"octo","id":1,"type":"User"}}}`)
+	case "PullRequestEvent":
+		e.Payload = json.RawMessage(`{"action":"opened","pull_request":{"number":8,"title":"Add a cache","html_url":"https://github.com/` + repo + `/pull/8","state":"open","user":{"login":"hubot","id":2,"type":"User"},"base":{"ref":"main"},"head":{"ref":"feature-8"}}}`)
 	default:
 		e.Payload = json.RawMessage(`{}`)
 	}

@@ -52,6 +52,10 @@ const minPoll = 60 * time.Second
 // maxRuns bounds the seen workflow runs of one repository.
 const maxRuns = 200
 
+// maxSeen bounds the seen repository event ids of one repository. GitHub
+// returns at most 300 events, and the page holds 100.
+const maxSeen = 1000
+
 // Repository events. Each is a GitHub webhook event name.
 var repoEvents = []string{ //nolint:gochecknoglobals // fixed list, never changed
 	"push", "pull_request", "pull_request_review", "pull_request_review_comment",
@@ -125,7 +129,8 @@ type hookRec struct {
 // the Actions runs with the last status of each.
 type pollCursor struct {
 	etag   string
-	lastID string
+	seen   map[string]struct{}
+	order  []string
 	primed bool
 
 	runETag    string
@@ -811,7 +816,7 @@ func (a *Adapter) pollAll(ctx context.Context, e sdk.Emitter) time.Duration {
 		a.mu.Lock()
 		cur := a.polls[repo]
 		if cur == nil {
-			cur = &pollCursor{runs: map[int64]string{}}
+			cur = &pollCursor{seen: map[string]struct{}{}, runs: map[int64]string{}}
 			a.polls[repo] = cur
 		}
 		etag := cur.etag
@@ -837,32 +842,53 @@ func (a *Adapter) pollAll(ctx context.Context, e sdk.Emitter) time.Duration {
 }
 
 // emitEvents sends the new events of one events API page. The first page
-// only finds the position.
+// only finds the position. GitHub event ids are not in one sequence: a push
+// id is not newer than a pull request id. The cursor keeps the ids that it
+// saw, and sends each new id once.
 func (a *Adapter) emitEvents(e sdk.Emitter, repo string, cur *pollCursor, page client.EventPage, subs []sdk.Subscription, self *client.User) {
+	type freshEvent struct {
+		ev  client.Event
+		typ string
+	}
 	a.mu.Lock()
 	cur.etag = page.ETag
-	last, primed := cur.lastID, cur.primed
+	primed := cur.primed
+	if cur.seen == nil {
+		cur.seen = map[string]struct{}{}
+	}
+	var fresh []freshEvent
 	for _, ev := range page.Events {
-		if newerID(ev.ID, cur.lastID) {
-			cur.lastID = ev.ID
+		if _, ok := cur.seen[ev.ID]; ok {
+			continue
 		}
+		cur.seen[ev.ID] = struct{}{}
+		cur.order = append(cur.order, ev.ID)
+		typ := pollTypes[ev.Type]
+		if primed && typ != "" && watched(subs, repo, typ) {
+			fresh = append(fresh, freshEvent{ev: ev, typ: typ})
+		}
+	}
+	for len(cur.order) > maxSeen {
+		delete(cur.seen, cur.order[0])
+		cur.order = cur.order[1:]
 	}
 	cur.primed = true
 	a.mu.Unlock()
 	if !primed {
 		return
 	}
-	for i := len(page.Events) - 1; i >= 0; i-- {
-		ev := page.Events[i]
-		typ := pollTypes[ev.Type]
-		if typ == "" || !newerID(ev.ID, last) || !watched(subs, repo, typ) {
-			continue
+	slices.SortStableFunc(fresh, func(x, y freshEvent) int {
+		if c := cmp.Compare(x.ev.CreatedAt, y.ev.CreatedAt); c != 0 {
+			return c
 		}
+		return cmp.Compare(x.ev.ID, y.ev.ID)
+	})
+	for _, f := range fresh {
 		var p payload
-		if err := json.Unmarshal(ev.Payload, &p); err != nil {
+		if err := json.Unmarshal(f.ev.Payload, &p); err != nil {
 			continue
 		}
-		if err := e.Event(toEvent("poll:"+ev.ID, typ, ev.CreatedAt, repo, ev.Actor, self, p, ev.Payload)); err != nil {
+		if err := e.Event(toEvent("poll:"+f.ev.ID, f.typ, f.ev.CreatedAt, repo, f.ev.Actor, self, p, f.ev.Payload)); err != nil {
 			a.log.Warn("emit", "err", err)
 		}
 	}
@@ -1005,10 +1031,3 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// newerID compares two numeric event ids.
-func newerID(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) > len(b)
-	}
-	return a > b
-}

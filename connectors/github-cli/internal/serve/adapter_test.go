@@ -317,15 +317,37 @@ func TestPollFlow(t *testing.T) {
 		t.Fatalf("state %+v", st[0])
 	}
 	waitCalls(t, fake, "GET /repos/octo/app/events", 2)
-	fake.AddEvent(fakegithub.AdminRepo, "2", "PushEvent")
-	fake.AddEvent(fakegithub.AdminRepo, "3", "IssuesEvent")
-	fake.AddEvent(fakegithub.AdminRepo, "4", "CreateEvent")
+	// The first page has a push id in the 30-billion range. Issues and pull
+	// requests use the 23-billion range, so a larger id is not a later event.
+	fake.AddEvent(fakegithub.AdminRepo, "30440495583", "PushEvent")
+	fake.AddEvent(fakegithub.AdminRepo, "23846714399", "IssuesEvent")
+	fake.AddEvent(fakegithub.AdminRepo, "23846700302", "CreateEvent")
 	ev := nextEvent(t, c)
-	if ev.ID != "poll:3" || ev.Type != "issues" || ev.Thread == nil || ev.Thread.ID != "7" {
+	if ev.ID != "poll:23846714399" || ev.Type != "issues" || ev.Thread == nil || ev.Thread.ID != "7" {
 		t.Fatalf("event %+v: only the watched type, after the first poll", ev)
 	}
-	if ev := nextEvent(t, c); ev.ID != "poll:4" || ev.Type != "create" {
+	if ev := nextEvent(t, c); ev.ID != "poll:23846700302" || ev.Type != "create" {
 		t.Fatalf("create event %+v", ev)
+	}
+	// A later page still has the old events. It must not send them again.
+	fake.AddEvent(fakegithub.AdminRepo, "23846714398", "IssuesEvent")
+	ev = nextEvent(t, c)
+	if ev.ID != "poll:23846714398" {
+		t.Fatalf("an event sent twice: %+v", ev)
+	}
+}
+
+func TestPollPullRequestAfterPushWithLargerID(t *testing.T) {
+	t.Parallel()
+	c, fake := startFast(t, fakegithub.Token)
+	syncSubs(t, c, sub("s1", fakegithub.AdminRepo, "pull_request"))
+	waitCalls(t, fake, "GET /repos/octo/app/events", 2)
+	// GitHub gives push events ids around 304e9 and pull request events ids
+	// around 238e9. The pull request event is newer and must arrive.
+	fake.AddEvent(fakegithub.AdminRepo, "23846714399", "PullRequestEvent")
+	ev := nextEvent(t, c)
+	if ev.ID != "poll:23846714399" || ev.Type != "pull_request" || ev.Thread == nil || ev.Thread.ID != "8" || !strings.Contains(ev.Text, "opened pull request #8") {
+		t.Fatalf("pull request event %+v text %q", ev, ev.Text)
 	}
 }
 
