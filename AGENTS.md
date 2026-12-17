@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Instructions for humans and coding agents who work in `trebi-connectors`.
 
