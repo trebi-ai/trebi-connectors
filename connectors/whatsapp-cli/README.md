@@ -108,7 +108,7 @@ Trebi starts `whatsapp-cli serve` with `TREBI_STATE_DIR` set. This is Trebi mode
 - A CLI command in a Trebi run gets the same `TREBI_STATE_DIR`. A send forwards to the running `serve` over the store socket.
 - `serve --sandbox` runs the same adapter over a fake WhatsApp. It needs no account. The login is a QR step that completes by itself. Outside Trebi, the sandbox uses a temp store unless you give `--store`.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.
 
 ## Storage
 

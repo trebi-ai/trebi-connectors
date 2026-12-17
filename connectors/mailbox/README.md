@@ -64,4 +64,4 @@ Trebi runs `mailbox --provider gmail serve` with `TREBI_STATE_DIR` set. This is 
 - The daemon runs each operation as `mailbox --provider gmail op <name>` with the inputs in the env. A run never gets the program or the password.
 - `serve --sandbox` runs the same adapter over a fake IMAP and SMTP server in the same process. Outside Trebi it uses fixed fake credentials.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.

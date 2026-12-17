@@ -7,7 +7,7 @@ description: Build or change a Trebi connector program in trebi-connectors - the
 
 A connector program is a normal CLI plus a `serve` command. `serve` speaks `trebi-connector/1` (JSON-RPC 2.0, one object per line) on stdin and stdout. The Trebi daemon starts it from `events.command` of the manifest. Examples: `connectors/discord-cli` (pure Go) and `connectors/whatsapp-cli` (CGO and SQLite).
 
-Read the "Adapter folder contract" in `CLAUDE.md` at the repository root first. This skill tells you how to meet it.
+Read the "Adapter folder contract" in `AGENTS.md` at the repository root first. This skill tells you how to meet it.
 
 ## 1. The manifest
 
@@ -162,7 +162,7 @@ Always list `poll` or `stream` in `modes`. A user without a Trebi Cloud link has
 
 ## 8. The `skills` command
 
-Each program prints its own skill with `<cli> skills`. Rule 12 of "Adapter folder contract" in `CLAUDE.md` is the contract. The package `sdk/skills` does the work. Read "Skills" in `sdk/README.md` first.
+Each program prints its own skill with `<cli> skills`. Rule 12 of "Adapter folder contract" in `AGENTS.md` is the contract. The package `sdk/skills` does the work. Read "Skills" in `sdk/README.md` first.
 
 ### The `internal/skill` package
 

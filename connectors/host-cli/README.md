@@ -37,4 +37,4 @@ Trebi runs `host-cli serve` with `TREBI_STATE_DIR` set. The values come only fro
 - The state folder holds `known_hosts` and `trebi-sdk-state.json` (the values and the limits of `sdk.StateWatcher`).
 - `serve --sandbox` reads a fake SSH server (`internal/fakessh`) in the same process with a 2 s interval. Each third reading has a full disk and a failed service.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.

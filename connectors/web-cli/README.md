@@ -31,4 +31,4 @@ Trebi runs `web-cli serve` with `TREBI_STATE_DIR` set. The values come only from
 - When no address can be read in one check, the status is `error`. The next good check sets `connected`.
 - `serve --sandbox` watches a fake site (`internal/fakeweb`) in the same process with a 1 s interval. The RSS feed gets a new entry and the price on the page changes at each check.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.

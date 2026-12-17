@@ -220,7 +220,7 @@ Trebi starts `slack-cli serve` with `TREBI_STATE_DIR` set. This is Trebi mode. T
 - The login methods of `serve` write the workspaces to the state. Log out removes them.
 - With no workspace in the state, `serve` starts and sends `status` `auth_required` with the reason `logged_out`.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.
 
 ## Output
 

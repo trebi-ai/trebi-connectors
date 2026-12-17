@@ -36,7 +36,7 @@ Trebi starts `discord-cli serve` with `TREBI_STATE_DIR` set. This is Trebi mode.
 - `serve` keeps its state in `TREBI_STATE_DIR`: the send dedupe file and the known DMs (`discord-dms.json`).
 - `serve --sandbox` runs the same adapter over a fake Discord in the same process, with fixed guilds, channels, and a DM. It needs no account. Outside Trebi it uses a fixed fake token.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.
 
 ## Auth commands
 

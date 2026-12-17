@@ -8,7 +8,7 @@ This guide tells you how to add a connector to the Trebi catalog or change one. 
 
 Trebi reviews every entry before it goes into the catalog. You open a pull request. A maintainer reviews it and approves the CI run. CI then signs and publishes the entry to `catalog.trebi.ai`.
 
-`README.md` has the publish flow. `CLAUDE.md` has the rules for an entry and the adapter folder contract. `sdk/README.md` has the Go SDK. `.claude/skills/connector-authoring/SKILL.md` has the full steps to build a program with `serve`.
+`README.md` has the publish flow. `AGENTS.md` has the rules for an entry and the adapter folder contract. `sdk/README.md` has the Go SDK. `.claude/skills/connector-authoring/SKILL.md` has the full steps to build a program with `serve`.
 
 ## Choose a path
 
@@ -232,7 +232,7 @@ The program is a JSON-RPC 2.0 server on stdin and stdout, one message per line. 
 | `<cli> --version` | Prints the version. `install.version_command` uses it. |
 | `<cli> skills` | Prints the skill and the command reference. It needs no login. |
 
-The program obeys the adapter folder contract in `CLAUDE.md`: durable data in `TREBI_STATE_DIR`, temp data in `TREBI_CACHE_DIR`, logs to stderr with no time stamp in Trebi mode, one writer, and a clean stop on `shutdown`.
+The program obeys the adapter folder contract in `AGENTS.md`: durable data in `TREBI_STATE_DIR`, temp data in `TREBI_CACHE_DIR`, logs to stderr with no time stamp in Trebi mode, one writer, and a clean stop on `shutdown`.
 
 ### Write a good event
 

@@ -61,7 +61,7 @@ BIN_DIR=~/bin connectors/install.sh discord-cli
 - `<cli> serve` runs the adapter. Stdout belongs to the protocol. Logs go to stderr.
 - `<cli> serve --sandbox` runs the same adapter over a fake service in the same process, with no account. `scripts/validate.sh --conformance` checks it in CI.
 - A secret source (`bitwarden-cli`, `infisical-cli`) wraps a program of this machine. Its sandbox needs the fake program of `scripts/fakes` first on PATH. In the sandbox the fake keeps its state under `TREBI_STATE_DIR`, and it starts locked (rbw) or logged out (infisical).
-- State, cache, settings, and the two modes: each program follows "Adapter folder contract" in [`../CLAUDE.md`](../CLAUDE.md#adapter-folder-contract). The README of each CLI has "Use on its own" and "Use with Trebi".
+- State, cache, settings, and the two modes: each program follows "Adapter folder contract" in [`../AGENTS.md`](../AGENTS.md#adapter-folder-contract). The README of each CLI has "Use on its own" and "Use with Trebi".
 
 ## whatsapp-cli
 
@@ -124,7 +124,7 @@ Warning: slack-cli uses the session of the Slack app on this computer. Slack doe
 ## bitwarden-cli
 
 - Secret source for the Bitwarden vault that `rbw` has open on this machine. `rbw` must be installed and logged in. The program never runs `rbw login`.
-- Login: `existing`, "Uses the login of this machine". It uses the default `rbw` login (an exception to rule 9 in `CLAUDE.md`). `auth/begin` runs `rbw unlock`, and the prompt of `rbw` opens on this machine. A locked vault gives `auth_required` with reason `locked`. The program asks `rbw unlocked` before each call, because a locked `rbw` opens a prompt on any other command. It checks the lock every 30 s.
+- Login: `existing`, "Uses the login of this machine". It uses the default `rbw` login (an exception to rule 9 in `AGENTS.md`). `auth/begin` runs `rbw unlock`, and the prompt of `rbw` opens on this machine. A locked vault gives `auth_required` with reason `locked`. The program asks `rbw unlocked` before each call, because a locked `rbw` opens a prompt on any other command. It checks the lock every 30 s.
 - Ref: `Folder/Item#field`. The field is `password` (default), `username`, `notes`, or the name of a custom field. A ref with no match goes into `missing`.
 - `resolve` reads each value through the `rbw` agent with `rbw get`. `list` runs `rbw list` once, then filters by scope, folder, and query, and cuts the page in the program. The page token is the last ref in base64.
 - `set`, `update`: `rbw add` and `rbw edit` open an editor on a temp file. The program starts `rbw` with itself as the editor through a link named `bitwarden-editor`. The value goes through a pipe on file descriptor 3, never on argv or in the env. `rbw` can change only the password and the notes. The program runs `rbw sync` after each write. `delete` runs `rbw remove`.

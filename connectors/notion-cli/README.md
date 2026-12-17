@@ -50,4 +50,4 @@ The adapter has one subscription, "Watch this workspace", with no fields. It sen
 - `serve` keeps its state in `TREBI_STATE_DIR/notion-state.json`: the hook URL, the verification token, and the poll cursor.
 - `serve --sandbox` runs the same adapter over a fake Notion in the same process. When a sync needs the person, the adapter gives the hook URL to the fake. The fake then posts the verification token and one signed page event to the URL. It needs no account. Outside Trebi it uses a fixed fake secret.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.

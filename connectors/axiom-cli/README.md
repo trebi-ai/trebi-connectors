@@ -115,4 +115,4 @@ Trebi runs `axiom-cli serve` with `TREBI_STATE_DIR` set. The values come only fr
 - The state folder holds `axiom-monitors.json` (the cursor of each monitor, format 1). A newer format gives `status` `error` and changes nothing. Outside Trebi, `serve` keeps it in `~/.cli-tools/axiom-cli/`.
 - `serve --sandbox` polls a fake API (`internal/fakeaxiom`) in the same process with a 1 s interval. The monitor "Too many errors" triggers and resolves in turn.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.

@@ -18,7 +18,7 @@ The module depends only on the Go standard library. Tags are `sdk/vX.Y.Z`. The v
 
 ## Trebi mode
 
-The daemon gives each connection two folders. `TREBI_STATE_DIR` holds durable data. `TREBI_CACHE_DIR` holds data that the program can build again. `sdk.FromEnv()` reads them. `ok` is true when `TREBI_STATE_DIR` is set: the program is then in Trebi mode. The full rules are in "Adapter folder contract" in `../CLAUDE.md`.
+The daemon gives each connection two folders. `TREBI_STATE_DIR` holds durable data. `TREBI_CACHE_DIR` holds data that the program can build again. `sdk.FromEnv()` reads them. `ok` is true when `TREBI_STATE_DIR` is set: the program is then in Trebi mode. The full rules are in "Adapter folder contract" in `../AGENTS.md`.
 
 - `Serve` reads the folders from the env. `sdk.WithStateDir(dir)` and `sdk.WithCacheDir(dir)` replace them, for example in tests.
 - An adapter that implements `FolderUser` gets the folders in `UseFolders(t)` before the first request.
@@ -26,7 +26,7 @@ The daemon gives each connection two folders. `TREBI_STATE_DIR` holds durable da
 
 ## Skills
 
-The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skills` command of a connector program. It prints the guide (`SKILL.md`), the topics (`references/*.md`), and a command reference that it makes from the command tree of the program. It uses no CLI library and no YAML library. The contract is rule 12 of "Adapter folder contract" in `../CLAUDE.md`.
+The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skills` command of a connector program. It prints the guide (`SKILL.md`), the topics (`references/*.md`), and a command reference that it makes from the command tree of the program. It uses no CLI library and no YAML library. The contract is rule 12 of "Adapter folder contract" in `../AGENTS.md`.
 
 ```go
 s := &skills.Skill{

@@ -58,4 +58,4 @@ A subscription watches one list:
 
 `serve --sandbox` runs the same adapter over a fake Graph in the same process, with the lists Groceries and Work. The fake has each endpoint that the CLI uses, so the tests run each command against it. The device code login finishes by itself after 200 ms. The fake checks the notification URL as Graph does, then posts one change. Outside Trebi, the sandbox keeps its state in a temp folder.
 
-The rules for all connector programs are in "Adapter folder contract" in `../../CLAUDE.md`.
+The rules for all connector programs are in "Adapter folder contract" in `../../AGENTS.md`.
