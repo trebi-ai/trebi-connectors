@@ -141,6 +141,27 @@ func skillsEnv(t *testing.T) string {
 
 func TestSkills(t *testing.T) {
 	missing := skillsEnv(t)
+	setupDir := t.TempDir()
+	if _, err := runSkills(t, "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := newSkill(newRootCmd(&rootFlags{})).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "whatsapp-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := runSkills(t, "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "whatsapp-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "whatsapp-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	for _, args := range [][]string{
 		{},
 		{"send"},
@@ -173,7 +194,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ = runSkills(t)
-	if !strings.Contains(out, "run `whatsapp-cli skills send`") || !strings.Contains(out, "whatsapp-cli skills commands") {
+	if !strings.Contains(out, "whatsapp-cli skills whatsapp-cli") || !strings.Contains(out, "whatsapp-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
 	}
 	if _, err := runSkills(t, "nope"); err == nil {

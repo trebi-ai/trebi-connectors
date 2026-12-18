@@ -472,6 +472,27 @@ func badHome(t *testing.T) {
 
 func TestSkills(t *testing.T) {
 	badHome(t)
+	setupDir := t.TempDir()
+	if res := run(t, "", "skills", "--setup", setupDir); res.code() != 0 {
+		t.Fatalf("skills --setup: exit %d\n%s", res.code(), res.err)
+	}
+	wantPtr, err := newSkill(NewRunner(strings.NewReader(""), io.Discard, io.Discard).App("test")).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "vnc-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if res := run(t, "", "skills", "--export", exportDir); res.code() != 0 {
+		t.Fatalf("skills --export: exit %d\n%s", res.code(), res.err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "vnc-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "vnc-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if res := run(t, "", "info"); res.code() == 0 {
 		t.Fatal("info must fail with a bad config file")
 	}
@@ -487,7 +508,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	res := run(t, "", "skills")
-	if !strings.Contains(res.stdout, "run `vnc-cli skills connect`") || !strings.Contains(res.stdout, "vnc-cli skills commands") {
+	if !strings.Contains(res.stdout, "vnc-cli skills vnc-cli") || !strings.Contains(res.stdout, "vnc-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer:\n%s", res.stdout)
 	}
 	res = run(t, "", "skills", "commands", "expect")

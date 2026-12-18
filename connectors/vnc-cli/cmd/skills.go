@@ -48,8 +48,8 @@ func newSkill(root *cli.Command) *skills.Skill {
 func (r *Runner) skillsCommand() *cli.Command {
 	return &cli.Command{
 		Name:            "skills",
-		Usage:           "Print the vnc-cli skill and the command reference. It needs no server",
-		ArgsUsage:       "[TOPIC | commands [PATH...] | export DIR]",
+		Usage:           "Print the vnc-cli skill and the command reference. It needs no server. Use --setup to write a pointer skill",
+		ArgsUsage:       "[NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
 		SkipFlagParsing: true,
 		HideHelp:        true,
 		Action: func(ctx context.Context, c *cli.Command) error {

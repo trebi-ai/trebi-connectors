@@ -248,6 +248,31 @@ func badHome(t *testing.T) {
 
 func TestSkills(t *testing.T) {
 	badHome(t)
+	setupDir := t.TempDir()
+	if _, err := runMode(t, "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	root, err := newApp(&config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr, err := cmd.NewSkill(root).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "plane-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := runMode(t, "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "plane-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "plane-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := runMode(t, "auth", "show"); err == nil {
 		t.Fatal("auth show must fail with a bad config file")
 	}
@@ -264,7 +289,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ := runMode(t, "skills")
-	if !strings.Contains(out, "run `plane-cli skills work-items`") || !strings.Contains(out, "plane-cli skills commands") {
+	if !strings.Contains(out, "plane-cli skills plane-cli") || !strings.Contains(out, "plane-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
 	}
 	if _, err := runMode(t, "skills", "nope"); err == nil {

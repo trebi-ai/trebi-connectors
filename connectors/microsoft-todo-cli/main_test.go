@@ -236,6 +236,27 @@ func skillsRig(t *testing.T) *cliRig {
 
 func TestSkills(t *testing.T) {
 	r := skillsRig(t)
+	setupDir := t.TempDir()
+	if _, err := r.try("skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := cmd.NewSkill(newApp()).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "microsoft-todo-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := r.try("skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "microsoft-todo-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "microsoft-todo-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := r.try("lists", "list"); err == nil {
 		t.Fatal("lists list must fail with no login")
 	}
@@ -254,7 +275,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ := r.try("skills")
-	if !strings.Contains(out, "run `microsoft-todo-cli skills items`") || !strings.Contains(out, "microsoft-todo-cli skills commands") {
+	if !strings.Contains(out, "microsoft-todo-cli skills microsoft-todo-cli") || !strings.Contains(out, "microsoft-todo-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
 	}
 	if _, err := r.try("skills", "nope"); err == nil {

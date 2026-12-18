@@ -46,8 +46,8 @@ func newSkill(root *cobra.Command) *skills.Skill {
 // newSkillsCmd returns the `skills` command. It needs no login and no store.
 func newSkillsCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:                "skills [TOPIC | commands [PATH...] | export DIR]",
-		Short:              "Print the skill and the command reference",
+		Use:                "skills [NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
+		Short:              "Print the skill and the command reference. Use --setup to write a pointer skill",
 		DisableFlagParsing: true,
 		// The root hook resolves the store; cobra runs only the nearest hook.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },

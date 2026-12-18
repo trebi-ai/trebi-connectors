@@ -131,6 +131,27 @@ func runApp(t *testing.T, args ...string) (string, error) {
 
 func TestSkills(t *testing.T) {
 	skillsEnv(t)
+	setupDir := t.TempDir()
+	if _, err := runApp(t, "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := cmd.NewSkill(newApp()).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "github-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := runApp(t, "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "github-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "github-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := runApp(t, "whoami"); err == nil {
 		t.Fatal("whoami must fail with a bad config file")
 	}
@@ -165,7 +186,7 @@ func TestSkills(t *testing.T) {
 
 	os.Unsetenv("TREBI_STATE_DIR") //nolint:errcheck // t.Setenv restores it
 	out, err := runApp(t, "skills")
-	if err != nil || !strings.Contains(out, "run `github-cli skills events`") || !strings.Contains(out, "github-cli skills commands") {
+	if err != nil || !strings.Contains(out, "github-cli skills github-cli") || !strings.Contains(out, "github-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer: %v\n%s", err, out)
 	}
 	out, err = runApp(t, "skills", "commands", "repos")

@@ -42,6 +42,27 @@ func runApp(t *testing.T, args ...string) (string, error) {
 
 func TestSkills(t *testing.T) {
 	badHome(t)
+	setupDir := t.TempDir()
+	if _, err := runApp(t, "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := cmd.NewSkill(newApp()).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "linear-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := runApp(t, "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "linear-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "linear-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := runApp(t, "teams", "list"); err == nil {
 		t.Fatal("teams list must fail with a bad config file")
 	}
@@ -57,7 +78,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ := runApp(t, "skills")
-	if !strings.Contains(out, "linear-cli skills commands") || !strings.Contains(out, "config.json") {
+	if !strings.Contains(out, "linear-cli skills linear-cli") || !strings.Contains(out, "linear-cli skills commands") {
 		t.Fatalf("skills: no reference pointer or no standalone text:\n%s", out)
 	}
 	if _, err := runApp(t, "skills", "nope"); err == nil {

@@ -35,8 +35,8 @@ func NewSkill(app *cli.App) *skills.Skill {
 func SkillsCommand() *cli.Command {
 	return &cli.Command{
 		Name:            "skills",
-		Usage:           "Print the host-cli skill and the command reference. It needs no server and no key",
-		ArgsUsage:       "[TOPIC | commands [PATH...] | export DIR]",
+		Usage:           "Print the host-cli skill and the command reference. It needs no server and no key. Use --setup to write a pointer skill",
+		ArgsUsage:       "[NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
 		SkipFlagParsing: true,
 		HideHelp:        true,
 		Action: func(c *cli.Context) error {

@@ -50,7 +50,7 @@ err := s.Run(w, args) // args: the words after `skills`
 - `Requested(os.Args)` is true for `<bin> skills`. Use it in `main` to skip a config load.
 - When `skills` prints a file, it changes each relative link to a topic into "run `<bin> skills <topic>`" and a link to `SKILL.md` into "run `<bin> skills <name>`".
 
-`--setup <dir>` is the main way to install the skill. It writes a small pointer skill with the name, the description of the guide front matter as it is, and a table of the `<bin> skills ...` commands. The pointer has no version, no size, and no date, so an upgrade of the program gives the same bytes unless a sub-file or a description changes. The agent runs the program for the live text. `--export <dir>` writes the full text for an offline copy.
+`--setup <dir>` is the primary way to install the skill. It writes a small pointer skill with the name, the description of the guide front matter as it is, and a table of the `<bin> skills ...` commands. The pointer has no version, no size, and no date, so an upgrade of the program gives the same bytes unless a sub-file or a description changes. The agent runs the program for the live text. The catalog `skill/` folder is the only edited copy. The pointer must agree with it: the same name, the same description, and the same topics. `--export <dir>` writes the full text for an offline copy.
 
 ```markdown
 ---

@@ -53,8 +53,8 @@ func NewSkill(root *cli.Command) *skills.Skill {
 func SkillsCommand() *cli.Command {
 	return &cli.Command{
 		Name:            "skills",
-		Usage:           "Print the plane-cli skill and the command reference. It needs no API key",
-		ArgsUsage:       "[TOPIC | commands [PATH...] | export DIR]",
+		Usage:           "Print the plane-cli skill and the command reference. It needs no API key. Use --setup to write a pointer skill",
+		ArgsUsage:       "[NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
 		SkipFlagParsing: true,
 		HideHelp:        true,
 		Action: func(ctx context.Context, c *cli.Command) error {

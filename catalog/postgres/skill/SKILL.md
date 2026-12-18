@@ -1,5 +1,5 @@
 ---
-name: postgres
+name: psql
 description: >
   Read a PostgreSQL database through Trebi. Use when the user asks for numbers, rows, or a report from the database, or wants a live artifact with database data.
   Triggers: "query the database", "how many rows", "sql report", "postgres".

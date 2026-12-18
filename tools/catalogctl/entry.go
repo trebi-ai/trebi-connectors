@@ -216,6 +216,14 @@ func (m Manifest) CatalogBin() string {
 	return m.Install.Bin
 }
 
+// InstallBin is the install.bin of the entry, or empty when it has none.
+func (m Manifest) InstallBin() string {
+	if m.Install == nil {
+		return ""
+	}
+	return m.Install.Bin
+}
+
 // Targets returns the platforms of the entry.
 func (m Manifest) Targets() []string {
 	if len(m.Platforms) > 0 {
@@ -372,7 +380,7 @@ const (
 )
 
 var (
-	reservedTopics = []string{"commands", "export"}
+	reservedTopics = []string{"commands", "export", "ls", "scan", "undo"}
 	topicRE        = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	linkRE         = regexp.MustCompile(`!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)`)
 	schemeRE       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
@@ -423,14 +431,24 @@ func (e *Entry) checkSkill(add func(string, ...any)) {
 		add("skill: %s is missing", rel)
 		return
 	}
+	skillName := ""
 	fm, err := Frontmatter(data)
 	if err != nil {
 		add("skill: %s: %v", rel, err)
 	} else {
-		for _, k := range []string{"name", "description"} {
-			if s, _ := fm[k].(string); strings.TrimSpace(s) == "" {
-				add("skill: %s: frontmatter needs %s", rel, k)
+		name, _ := fm["name"].(string)
+		name = strings.TrimSpace(name)
+		desc, _ := fm["description"].(string)
+		if name == "" {
+			add("skill: %s: frontmatter needs name", rel)
+		} else {
+			skillName = name
+			if bin := e.Manifest.InstallBin(); bin != "" && name != bin {
+				add("skill: %s: frontmatter name %q must equal install.bin %q", rel, name, bin)
 			}
+		}
+		if strings.TrimSpace(desc) == "" {
+			add("skill: %s: frontmatter needs description", rel)
 		}
 	}
 	if len(data) > maxGuideSize {
@@ -480,6 +498,9 @@ func (e *Entry) checkSkill(add func(string, ...any)) {
 			continue
 		case slices.Contains(reservedTopics, t):
 			add("skill: %s: %q is a reserved name", trel, t)
+			continue
+		case skillName != "" && t == skillName:
+			add("skill: %s: %q is the skill name", trel, t)
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(e.Dir, trel))

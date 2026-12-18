@@ -65,7 +65,7 @@ func New(version string) *cli.Command {
 				Action: a.serve,
 			},
 			{
-				Name: "skills", Usage: "Print the skill and the command reference", ArgsUsage: "[TOPIC | commands [PATH...] | export DIR]",
+				Name: "skills", Usage: "Print the skill and the command reference. Use --setup to write a pointer skill", ArgsUsage: "[NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
 				SkipFlagParsing: true, HideHelp: true, Action: a.skills,
 			},
 		},

@@ -1,5 +1,5 @@
 ---
-name: gmail
+name: mailbox
 description: >
   Search, read, sort, and answer mail in the Gmail account of the user through Trebi. Use when the user asks to find a message, read a message or a conversation, answer a message, write a mail, mark or label mail, archive mail, or act on new mail.
   Triggers: "search my mail", "read the email from", "reply to", "draft an email", "check my inbox", "archive", "label", "mark as read", "new email".

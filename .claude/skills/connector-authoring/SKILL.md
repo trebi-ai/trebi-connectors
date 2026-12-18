@@ -218,8 +218,8 @@ func newSkill(root *cli.Command) *skills.Skill {
 func SkillsCommand() *cli.Command {
 	return &cli.Command{
 		Name:            "skills",
-		Usage:           "Print the skill and the command reference. It needs no login",
-		ArgsUsage:       "[--raw] [--json] [<topic> | commands [path...] | export <dir>]",
+		Usage:           "Print the skill and the command reference. It needs no login. Use --setup to write a pointer skill",
+		ArgsUsage:       "[NAME | NAME/FILE | TOPIC | commands [PATH...] | --setup DIR | --export DIR]",
 		SkipFlagParsing: true,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			return newSkill(c.Root()).Run(c.Root().Writer, c.Args().Slice())
@@ -227,6 +227,8 @@ func SkillsCommand() *cli.Command {
 	}
 }
 ```
+
+`--setup <dir>` writes the pointer skill to `<dir>/<name>/SKILL.md`. It is the primary form. The pointer must agree with the catalog skill folder: the same name, the same description, and the same topics. The catalog skill folder is the only copy that you edit. `--export <dir>` writes the full text to `<dir>/<name>/`.
 
 ### No config for `skills`
 
@@ -241,6 +243,8 @@ Add one test in the package of the command. It does these steps:
 
 - It calls `newSkill(root).Validate()`.
 - It runs `<cli> skills`, `<cli> skills commands`, and `<cli> skills --json` with an empty env, `HOME` set to a temp folder with a broken config file, and the proxy env vars set to `http://127.0.0.1:9`. Each one passes.
+- It runs `<cli> skills --setup <dir>` and checks that `<dir>/<cli>/SKILL.md` equals `newSkill(root).Pointer()`.
+- It runs `<cli> skills --export <dir>` and checks that `<dir>` holds only `<cli>/SKILL.md`.
 - For each `core` key, it checks that `SKILL.md` has an example that starts with `<cli> <path>`.
 
 ## 9. Build
@@ -277,6 +281,8 @@ Bump `version` in `catalog/<name>/trebi-connector.yaml` in the same PR as each c
 - The fake of `serve --sandbox` registers a webhook and POSTs one signed delivery.
 - Stale platform webhooks of an old URL are deleted on the next `Sync`.
 - `skills` works with an empty env and a broken config file.
+- The guide `name` equals `install.bin`, and each topic name differs from the skill name.
+- The pointer from `--setup` agrees with the catalog skill folder: name, description, and topics.
 - Each `core` command has an example in the guide.
 
 Then run the checks, and do the conformance check last:

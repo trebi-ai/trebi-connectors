@@ -131,6 +131,27 @@ func TestTrebiModeDropsLoginEnv(t *testing.T) {
 }
 
 func TestSkills(t *testing.T) {
+	setupDir := t.TempDir()
+	if _, err := run(t, "", "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := newSkill(New("test")).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "infisical-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := run(t, "", "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "infisical-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "infisical-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	out, err := run(t, "", "skills")
 	if err != nil || !strings.Contains(out, "Infisical") || !strings.Contains(out, "infisical-cli skills commands") {
 		t.Fatalf("skills: %q, %v", out, err)

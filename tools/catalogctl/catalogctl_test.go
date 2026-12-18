@@ -17,9 +17,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/trebi-ai/trebi-connectors/sdk/skills"
 )
 
 const schemaPath = "../../schema/trebi-connector.schema.json"
@@ -183,6 +186,8 @@ func TestValidate(t *testing.T) {
 		{"block description", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: >\n  Topic a.\n---\nA.\n"}, "one-line description"},
 		{"bad standalone", map[string]string{"SKILL.md": guide, "references/a.md": "---\ndescription: A.\nstandalone: yes please\n---\n"}, "standalone must be true or false"},
 		{"reserved name", map[string]string{"SKILL.md": goodSkill + "[c](references/commands.md)\n", "references/commands.md": topicA}, `"commands" is a reserved name`},
+		{"reserved ls", map[string]string{"SKILL.md": goodSkill + "[c](references/ls.md)\n", "references/ls.md": topicA}, `"ls" is a reserved name`},
+		{"skill name topic", map[string]string{"SKILL.md": "---\nname: a\ndescription: Use a.\n---\n[c](references/a.md)\n", "references/a.md": topicA}, `"a" is the skill name`},
 		{"bad topic name", map[string]string{"SKILL.md": goodSkill + "[c](references/Big_Topic.md)\n", "references/Big_Topic.md": topicA}, "the topic name must match"},
 		{"nested topic", map[string]string{"SKILL.md": guide, "references/a.md": topicA, "references/a/b.md": topicA}, "skill/references/a/b.md: only SKILL.md and references/*.md are allowed"},
 		{"extra file", map[string]string{"SKILL.md": goodSkill, "notes.txt": "x"}, "skill/notes.txt: only SKILL.md"},
@@ -505,12 +510,37 @@ func TestEntriesNames(t *testing.T) {
 	}
 }
 
+func TestEntrySkillName(t *testing.T) {
+	schema, err := LoadSchema(schemaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := goodManifest + "install: {bin: demo-cli}\n"
+	skill := "---\nname: other-cli\ndescription: Use demo-cli.\n---\nBody.\n"
+	dir := writeEntry(t, t.TempDir(), "demo", manifest, skill)
+	e, err := LoadEntry(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := errors.Join(e.Validate(schema)...)
+	want := `frontmatter name "other-cli" must equal install.bin "demo-cli"`
+	if errs == nil || !strings.Contains(errs.Error(), want) {
+		t.Fatalf("want %q, got %v", want, errs)
+	}
+}
+
+func TestReservedTopicsMatchSDK(t *testing.T) {
+	if !slices.Equal(reservedTopics, skills.Reserved) {
+		t.Fatalf("reservedTopics = %v; sdk/skills.Reserved = %v", reservedTopics, skills.Reserved)
+	}
+}
+
 func TestSkillCopy(t *testing.T) {
 	schema, err := LoadSchema(schemaPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const guide = goodSkill + "[a](references/a.md)\n"
+	const guide = "---\nname: prog-cli\ndescription: Use prog-cli.\n---\nBody.\n[a](references/a.md)\n"
 	const topic = "---\ndescription: A.\n---\nA.\n"
 	skill := map[string]string{"SKILL.md": guide, "references/a.md": topic}
 	for _, tc := range []struct {

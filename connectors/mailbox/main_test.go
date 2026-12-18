@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,6 +60,27 @@ func badEnv(t *testing.T) {
 
 func TestSkills(t *testing.T) {
 	badEnv(t)
+	setupDir := t.TempDir()
+	if _, err := run(t, "", "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	wantPtr, err := cmd.NewSkill(newApp()).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "mailbox", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := run(t, "", "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "mailbox" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "mailbox", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := run(t, "", "op", "folders"); err == nil {
 		t.Fatal("op folders must fail with a bad provider")
 	}
@@ -75,7 +97,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ := run(t, "", "skills")
-	if !strings.Contains(out, "mailbox skills commands") || !strings.Contains(out, "mailbox op search") {
+	if !strings.Contains(out, "mailbox skills mailbox") || !strings.Contains(out, "mailbox skills commands") {
 		t.Fatalf("skills: no reference pointer or no standalone text:\n%s", out)
 	}
 	if _, err := run(t, "", "skills", "nope"); err == nil {

@@ -21,6 +21,7 @@ import (
 // SkillsDoc is the output of "<bin> skills --json" (sdk/skills Doc).
 type SkillsDoc struct {
 	Bin      string        `json:"bin"`
+	Name     string        `json:"name"`
 	Version  string        `json:"version"`
 	Topics   []SkillsTopic `json:"topics"`
 	Commands SkillsNode    `json:"commands"`
@@ -465,6 +466,138 @@ func fail(step string, err error, stderr string) error {
 	return fmt.Errorf("%s: %v", step, err)
 }
 
+// onlyDir checks that root holds one folder, named name.
+func onlyDir(root, name string) error {
+	des, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	if len(des) == 1 && des[0].Name() == name && des[0].IsDir() {
+		return nil
+	}
+	var names []string
+	for _, d := range des {
+		n := d.Name()
+		if d.IsDir() {
+			n += "/"
+		}
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return fmt.Errorf("%s must hold only %s/ (found %s)", root, name, strings.Join(names, ", "))
+}
+
+// readSetup checks that root holds only <bin>/SKILL.md and returns its bytes.
+func readSetup(root, bin string) ([]byte, error) {
+	if err := onlyDir(root, bin); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(root, bin)
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(des) != 1 || des[0].Name() != "SKILL.md" || des[0].IsDir() {
+		var names []string
+		for _, d := range des {
+			names = append(names, d.Name())
+		}
+		slices.Sort(names)
+		return nil, fmt.Errorf("%s must hold only SKILL.md (found %s)", dir, strings.Join(names, ", "))
+	}
+	return os.ReadFile(filepath.Join(dir, "SKILL.md"))
+}
+
+// frontmatterLines returns the lines between the frontmatter fences.
+func frontmatterLines(data []byte) []string {
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return nil
+	}
+	var out []string
+	for _, line := range lines[1:] {
+		if strings.TrimSpace(line) == "---" {
+			return out
+		}
+		out = append(out, strings.TrimRight(line, " \t"))
+	}
+	return nil
+}
+
+// fieldBlock returns the lines of a top-level frontmatter key, from its key
+// line to the line before the next top-level key. It drops trailing blank
+// lines.
+func fieldBlock(lines []string, key string) []string {
+	for i, line := range lines {
+		if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' {
+			continue
+		}
+		k, _, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(k) != key {
+			continue
+		}
+		end := i + 1
+		for end < len(lines) {
+			l := lines[end]
+			if l != "" && l[0] != ' ' && l[0] != '\t' {
+				break
+			}
+			end++
+		}
+		for end > i+1 && strings.TrimSpace(lines[end-1]) == "" {
+			end--
+		}
+		return lines[i:end]
+	}
+	return nil
+}
+
+// frontmatterName gives the unquoted value of the name line.
+func frontmatterName(lines []string) string {
+	b := fieldBlock(lines, "name")
+	if len(b) == 0 {
+		return ""
+	}
+	_, v, _ := strings.Cut(b[0], ":")
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		v = v[1 : len(v)-1]
+	}
+	return v
+}
+
+func sameLines(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if strings.TrimRight(a[i], " \t") != strings.TrimRight(b[i], " \t") {
+			return false
+		}
+	}
+	return true
+}
+
+// tableCommands returns the command words of each backtick cell in the
+// Markdown table of a pointer skill.
+func tableCommands(ptr []byte) [][]string {
+	var out [][]string
+	for _, line := range strings.Split(strings.ReplaceAll(string(ptr), "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "|") {
+			continue
+		}
+		for _, cell := range strings.Split(t, "|") {
+			cell = strings.TrimSpace(cell)
+			if len(cell) < 2 || cell[0] != '`' || cell[len(cell)-1] != '`' {
+				continue
+			}
+			out = append(out, shellCommands(cell[1:len(cell)-1])...)
+		}
+	}
+	return out
+}
+
 // RunContract runs the skills command of prog with an empty home, no
 // network, and no state, and checks the contract. skillDir is the skill
 // folder of the entry; tmp is an empty folder.
@@ -511,13 +644,31 @@ func RunContract(ctx context.Context, prog, skillDir, tmp string) (SkillsDoc, []
 		errs = append(errs, fail("skills --json", err2, jsonErr))
 		return SkillsDoc{}, errs
 	}
-	if want := filepath.Base(prog); doc.Bin != want {
+	want := filepath.Base(prog)
+	if doc.Bin != want {
 		errs = append(errs, fmt.Errorf("skills --json: bin is %q; install.bin is %q", doc.Bin, want))
+	}
+	if doc.Name != want {
+		errs = append(errs, fmt.Errorf("skills --json: name is %q; install.bin is %q", doc.Name, want))
+	}
+	if _, stderr, err := c.run(ctx, nil, "skills", want); err != nil {
+		errs = append(errs, fail("skills "+want, err, stderr))
 	}
 
 	for _, t := range doc.Topics {
-		if _, stderr, err := c.run(ctx, nil, "skills", t.Name); err != nil {
+		out, stderr, err := c.run(ctx, nil, "skills", t.Name)
+		if err != nil {
 			errs = append(errs, fail("skills "+t.Name, err, stderr))
+			continue
+		}
+		sub := want + "/references/" + t.Name + ".md"
+		subOut, subErr, err := c.run(ctx, nil, "skills", sub)
+		if err != nil {
+			errs = append(errs, fail("skills "+sub, err, subErr))
+			continue
+		}
+		if subOut != out {
+			errs = append(errs, fmt.Errorf("skills %s: output differs from skills %s", sub, t.Name))
 		}
 	}
 	if _, _, err := c.run(ctx, nil, "skills", "no-such-topic"); err == nil {
@@ -543,12 +694,66 @@ func RunContract(ctx context.Context, prog, skillDir, tmp string) (SkillsDoc, []
 	}
 
 	export := filepath.Join(tmp, "export")
-	if _, stderr, err := c.run(ctx, nil, "skills", "export", export); err != nil {
-		errs = append(errs, fail("skills export", err, stderr))
-	} else if diff, err := DiffDirs(export, skillDir); err != nil {
-		errs = append(errs, fmt.Errorf("skills export: %v", err))
-	} else if diff != "" {
-		errs = append(errs, fmt.Errorf("skills export: %s differs from the skill folder", diff))
+	if _, stderr, err := c.run(ctx, nil, "skills", "--export", export); err != nil {
+		errs = append(errs, fail("skills --export", err, stderr))
+	} else {
+		if err := onlyDir(export, want); err != nil {
+			errs = append(errs, fmt.Errorf("skills --export: %v", err))
+		} else if diff, err := DiffDirs(filepath.Join(export, want), skillDir); err != nil {
+			errs = append(errs, fmt.Errorf("skills --export: %v", err))
+		} else if diff != "" {
+			errs = append(errs, fmt.Errorf("skills --export: %s differs from the skill folder", diff))
+		}
+	}
+
+	setup := filepath.Join(tmp, "setup")
+	var ptr []byte
+	for run := 1; run <= 2; run++ {
+		if _, stderr, err := c.run(ctx, nil, "skills", "--setup", setup); err != nil {
+			errs = append(errs, fail(fmt.Sprintf("skills --setup (run %d)", run), err, stderr))
+			ptr = nil
+			break
+		}
+		got, err := readSetup(setup, want)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("skills --setup: %v", err))
+			ptr = nil
+			break
+		}
+		if ptr == nil {
+			ptr = got
+		} else if !bytes.Equal(ptr, got) {
+			errs = append(errs, errors.New("skills --setup: two runs gave other bytes"))
+		}
+	}
+	if ptr != nil {
+		guide, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("skills --setup: %v", err))
+		} else {
+			ptrLines, guideLines := frontmatterLines(ptr), frontmatterLines(guide)
+			if frontmatterName(ptrLines) != frontmatterName(guideLines) {
+				errs = append(errs, errors.New("skills --setup: the name line differs from SKILL.md"))
+			}
+			if !sameLines(fieldBlock(ptrLines, "description"), fieldBlock(guideLines, "description")) {
+				errs = append(errs, errors.New("skills --setup: the description lines differ from SKILL.md"))
+			}
+		}
+		if doc.Version != "" && strings.Contains(string(ptr), doc.Version) {
+			errs = append(errs, fmt.Errorf("skills --setup: the pointer holds the version %q", doc.Version))
+		}
+		for _, words := range tableCommands(ptr) {
+			if len(words) == 0 {
+				continue
+			}
+			if words[0] != want {
+				errs = append(errs, fmt.Errorf("skills --setup: the table command %q does not name %s", strings.Join(words, " "), want))
+				continue
+			}
+			if _, stderr, err := c.run(ctx, nil, words[1:]...); err != nil {
+				errs = append(errs, fail("skills --setup table "+strings.Join(words, " "), err, stderr))
+			}
+		}
 	}
 
 	if _, stderr, err := c.run(ctx, []string{"TREBI_STATE_DIR=" + state, "TREBI_CACHE_DIR=" + cache}, "skills"); err != nil {

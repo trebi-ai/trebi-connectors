@@ -175,6 +175,31 @@ func badHome(t *testing.T) {
 
 func TestSkills(t *testing.T) {
 	badHome(t)
+	setupDir := t.TempDir()
+	if _, err := runMain(t, "skills", "--setup", setupDir); err != nil {
+		t.Fatalf("skills --setup: %v", err)
+	}
+	s, err := spec.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr, err := cmd.NewSkill(newApp(config.New(""), s)).Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(setupDir, "slack-cli", "SKILL.md")); err != nil || string(got) != string(wantPtr) {
+		t.Fatalf("skills --setup = %q, %v; want %q", got, err, wantPtr)
+	}
+	exportDir := t.TempDir()
+	if _, err := runMain(t, "skills", "--export", exportDir); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
+	if des, err := os.ReadDir(exportDir); err != nil || len(des) != 1 || des[0].Name() != "slack-cli" || !des[0].IsDir() {
+		t.Fatalf("skills --export layout: %v, %v", des, err)
+	}
+	if _, err := os.Stat(filepath.Join(exportDir, "slack-cli", "SKILL.md")); err != nil {
+		t.Fatalf("skills --export: %v", err)
+	}
 	if _, err := runMain(t, "auth", "list"); err == nil {
 		t.Fatal("auth list must fail with a bad config file")
 	}
@@ -192,10 +217,10 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	out, _ := runMain(t, "skills")
-	if !strings.Contains(out, "run `slack-cli skills trebi`") || !strings.Contains(out, "slack-cli skills commands") {
+	if !strings.Contains(out, "slack-cli skills slack-cli") || !strings.Contains(out, "slack-cli skills commands") {
 		t.Fatalf("skills: no topic command or no reference pointer:\n%s", out)
 	}
-	out, err := runMain(t, "skills", "commands", "chat")
+	out, err = runMain(t, "skills", "commands", "chat")
 	if err != nil || !strings.Contains(out, "`post-message`") {
 		t.Fatalf("skills commands chat: %v\n%s", err, out)
 	}
