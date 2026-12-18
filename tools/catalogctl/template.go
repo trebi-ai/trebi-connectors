@@ -39,6 +39,7 @@ const (
 
 	templateFile = "TEMPLATE.md"
 	memoryFile   = "MEMORY.md"
+	toolbedFile  = "toolbed.yaml"
 	jobFile      = "JOB.md"
 	jobsDir      = "jobs"
 	skillsDir    = "skills"
@@ -82,6 +83,7 @@ type TemplateEntry struct {
 	Front      map[string]any // the frontmatter of TEMPLATE.md
 	Jobs       []TemplateJob
 	MemorySeed bool
+	Tools      []string
 }
 
 // LoadTemplate reads one template folder. It fails on a file that it cannot
@@ -105,6 +107,32 @@ func LoadTemplate(dir string) (*TemplateEntry, error) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, memoryFile)); err == nil {
 		e.MemorySeed = true
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, toolbedFile)); err == nil {
+		var doc struct {
+			Needs []string       `yaml:"needs"`
+			Tools map[string]any `yaml:"tools"`
+		}
+		if yaml.Unmarshal(data, &doc) == nil {
+			set := map[string]bool{}
+			for _, n := range doc.Needs {
+				if strings.TrimSpace(n) != "" {
+					set[n] = true
+				}
+			}
+			for n := range doc.Tools {
+				if strings.TrimSpace(n) != "" {
+					set[n] = true
+				}
+			}
+			if len(set) > 0 {
+				e.Tools = make([]string, 0, len(set))
+				for n := range set {
+					e.Tools = append(e.Tools, n)
+				}
+				slices.Sort(e.Tools)
+			}
+		}
 	}
 	des, err := os.ReadDir(filepath.Join(dir, jobsDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -227,7 +255,7 @@ func (e *TemplateEntry) allows(rel string) bool {
 		}
 	}
 	switch parts[0] {
-	case templateFile, memoryFile:
+	case templateFile, memoryFile, toolbedFile:
 		return len(parts) == 1
 	case skillsDir:
 		return len(parts) >= 3
@@ -410,6 +438,7 @@ type TemplateManifest struct {
 	Jobs          []TemplateManJob    `json:"jobs"`
 	Connectors    []TemplateConnector `json:"connectors"`
 	Skills        []string            `json:"skills"`
+	Tools         []string            `json:"tools,omitempty"`
 	ReportLayouts []string            `json:"report_layouts"`
 	MemorySeed    bool                `json:"memory_seed"`
 }
@@ -468,7 +497,7 @@ func (e *TemplateEntry) Manifest() TemplateManifest {
 		Format: BundleFormat, Name: e.Name(), Title: strings.TrimSpace(strOf(e.Front, "title")),
 		Description: strOf(e.Front, "description"), Version: e.Publish.Version, Icon: strOf(e.Front, "icon"),
 		Tags: []string{}, Publisher: e.Publish.Publisher, Inputs: []TemplateInput{}, Jobs: []TemplateManJob{},
-		Connectors: []TemplateConnector{}, Skills: []string{}, ReportLayouts: []string{}, MemorySeed: e.MemorySeed,
+		Connectors: []TemplateConnector{}, Skills: []string{}, Tools: slices.Clone(e.Tools), ReportLayouts: []string{}, MemorySeed: e.MemorySeed,
 	}
 	if tags, ok := e.Front["tags"].([]any); ok {
 		for _, t := range tags {
