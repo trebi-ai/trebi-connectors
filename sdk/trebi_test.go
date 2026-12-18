@@ -20,12 +20,28 @@ import (
 func TestFromEnv(t *testing.T) {
 	t.Setenv(sdk.EnvStateDir, "")
 	t.Setenv(sdk.EnvCacheDir, "/c")
+	t.Setenv(sdk.EnvLoginDir, "/l")
 	if _, ok := sdk.FromEnv(); ok {
 		t.Fatal("no state dir must be outside Trebi")
 	}
 	t.Setenv(sdk.EnvStateDir, "/s")
-	if tr, ok := sdk.FromEnv(); !ok || tr.StateDir != "/s" || tr.CacheDir != "/c" {
+	if tr, ok := sdk.FromEnv(); !ok || tr.StateDir != "/s" || tr.CacheDir != "/c" || tr.LoginDir != "/l" {
 		t.Fatalf("got %+v %v", tr, ok)
+	}
+}
+
+func TestLoginHome(t *testing.T) {
+	t.Setenv(sdk.EnvStateDir, "/s")
+	t.Setenv(sdk.EnvLoginDir, "/l")
+	if tr, ok := sdk.FromEnv(); !ok || tr.LoginHome("/standalone") != "/l" {
+		t.Fatalf("env login dir: %+v %v", tr, ok)
+	}
+	t.Setenv(sdk.EnvLoginDir, "")
+	if tr, ok := sdk.FromEnv(); !ok || tr.LoginHome("/standalone") != "/standalone" {
+		t.Fatalf("standalone login folder: %+v %v", tr, ok)
+	}
+	if got := (sdk.Trebi{}).LoginHome("/standalone"); got != "/standalone" {
+		t.Fatalf("outside Trebi: %q", got)
 	}
 }
 
@@ -348,5 +364,44 @@ func TestSetDefaultLoggerMode(t *testing.T) {
 	t.Setenv(sdk.EnvStateDir, "")
 	if got := read(); !regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} level=WARN msg=x k=1\n$`).MatchString(got) {
 		t.Fatalf("standalone: %q", got)
+	}
+}
+
+func TestServeLoginHomeFeature(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		opts []sdk.Option
+		want bool
+	}{
+		{"with login home", []sdk.Option{sdk.WithLoginHome()}, true},
+		{"without login home", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := sandboxConfig()
+			cfg.Features = []string{"rooms.list"}
+			c := sdktest.Start(sdktest.NewSandbox(cfg), append(tc.opts, sdk.WithStateDir(t.TempDir()))...)
+			t.Cleanup(func() { c.Close() }) //nolint:errcheck // the test checks the calls
+			res, err := c.Initialize(sdk.InitializeParams{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := false
+			for _, f := range res.Features {
+				if f == sdk.FeatureLoginHome {
+					got = true
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("features %v, want login.home %v", res.Features, tc.want)
+			}
+			if err := c.Call(sdk.MethodShutdown, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Served(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -60,6 +60,7 @@ type Adapter struct {
 	cl        *client.Client
 	version   string
 	stateDir  string
+	loginDir  string
 	tick      time.Duration
 	pollEvery time.Duration
 	now       func() time.Time
@@ -87,6 +88,9 @@ type Option func(*Adapter)
 // WithPollEvery sets how often the delta query runs without a webhook.
 func WithPollEvery(d time.Duration) Option { return func(a *Adapter) { a.pollEvery = d } }
 
+// WithLoginDir sets the folder of auth.json. The default is the state folder.
+func WithLoginDir(dir string) Option { return func(a *Adapter) { a.loginDir = dir } }
+
 // WithNow sets the clock.
 func WithNow(now func() time.Time) Option { return func(a *Adapter) { a.now = now } }
 
@@ -94,7 +98,7 @@ func WithNow(now func() time.Time) Option { return func(a *Adapter) { a.now = no
 // and saves each refreshed token there.
 func New(cl *client.Client, version, stateDir string, opts ...Option) (*Adapter, error) {
 	a := &Adapter{
-		cl: cl, version: version, stateDir: stateDir,
+		cl: cl, version: version, stateDir: stateDir, loginDir: stateDir,
 		tick: time.Minute, pollEvery: 5 * time.Minute, now: time.Now,
 		log: slog.Default().With("source", "microsoft-todo"),
 		st:  state{Version: stateVersion, Subs: map[string]*entry{}, Delta: map[string]string{}},
@@ -132,7 +136,7 @@ func New(cl *client.Client, version, stateDir string, opts ...Option) (*Adapter,
 	return a, nil
 }
 
-func (a *Adapter) authPath() string { return filepath.Join(a.stateDir, config.AuthFile) }
+func (a *Adapter) authPath() string { return filepath.Join(a.loginDir, config.AuthFile) }
 
 // saveLocked writes the state file. The caller holds mu.
 func (a *Adapter) saveLocked() error {

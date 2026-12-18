@@ -1,7 +1,8 @@
 // Package config finds the GitHub token. It is the only code that reads the
 // home folder, the token env names, and the gh login of the user. In Trebi
 // mode (TREBI_STATE_DIR is set) it reads GITHUB_TOKEN, then the login in
-// the state folder.
+// the login folder: TREBI_LOGIN_DIR for a separate login, else the
+// standalone login folder.
 package config
 
 import (
@@ -25,7 +26,7 @@ const (
 	EnvGHToken = "GH_TOKEN"
 )
 
-// AuthFile keeps the login in the state folder.
+// AuthFile keeps the login in the login folder.
 const AuthFile = "auth.json"
 
 // Login sources.
@@ -74,7 +75,7 @@ func resolve(ctx context.Context, flagToken string, readGH bool) (Settings, erro
 		if flagToken != "" {
 			return Settings{Trebi: true}, fmt.Errorf("--token: %w", sdk.ErrTrebiSets)
 		}
-		s := Settings{Trebi: true, Login: NewLoginStore(t.StateDir), GH: NewGHLogin()}
+		s := Settings{Trebi: true, Login: NewLoginStore(t.LoginHome(standaloneDir())), GH: NewGHLogin()}
 		if v := os.Getenv(EnvToken); v != "" {
 			s.Token, s.Source = v, SourceInput
 			return s, nil
@@ -107,8 +108,7 @@ func resolve(ctx context.Context, flagToken string, readGH bool) (Settings, erro
 			return Settings{Token: v, Source: "env (" + name + ")"}, nil
 		}
 	}
-	home, _ := os.UserHomeDir() //nolint:errcheck // an empty home gives a relative path
-	path := filepath.Join(home, ".cli-tools", "github-cli", "config.json")
+	path := filepath.Join(standaloneDir(), "config.json")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Settings{}, nil
@@ -126,6 +126,13 @@ func resolve(ctx context.Context, flagToken string, readGH bool) (Settings, erro
 		return Settings{}, nil
 	}
 	return Settings{Token: f.Token, Source: "config (" + path + ")"}, nil
+}
+
+// standaloneDir is the config and login folder of the standalone tool:
+// ~/.cli-tools/github-cli.
+func standaloneDir() string {
+	home, _ := os.UserHomeDir() //nolint:errcheck // an empty home gives a relative path
+	return filepath.Join(home, ".cli-tools", "github-cli")
 }
 
 // LoginRecord is the content of auth.json. A gh login keeps no token.
@@ -167,6 +174,9 @@ func (l *LoginStore) Save(rec LoginRecord) error {
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return err
+	}
+	if err := os.MkdirAll(l.dir, 0o700); err != nil {
+		return fmt.Errorf("write login: %w", err)
 	}
 	if err := sdk.WriteFileAtomic(l.path(), data, 0o600); err != nil {
 		return fmt.Errorf("write login: %w", err)

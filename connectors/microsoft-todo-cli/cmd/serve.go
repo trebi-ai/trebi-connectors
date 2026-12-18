@@ -27,7 +27,7 @@ func ServeCommand(version string) *cli.Command {
 			defer stop()
 			s := settingsFromCtx(c)
 			cl := client.New(s.ClientID, s.Tenant, client.Session{})
-			dir := s.StateDir
+			stateDir, loginDir := s.StateDir, s.LoginDir
 			if c.Bool("sandbox") {
 				fake := fakegraph.Start()
 				fake.AutoNotify = true
@@ -39,14 +39,14 @@ func ServeCommand(version string) *cli.Command {
 						return err
 					}
 					defer os.RemoveAll(tmp) //nolint:errcheck // a temp folder
-					dir = tmp
+					stateDir, loginDir = tmp, tmp
 				}
 			}
-			a, err := serve.New(cl, version, dir)
+			a, err := serve.New(cl, version, stateDir, serve.WithLoginDir(loginDir))
 			if err != nil {
 				return err
 			}
-			return sdk.Serve(ctx, a)
+			return sdk.Serve(ctx, a, sdk.WithLoginHome())
 		},
 	}
 }

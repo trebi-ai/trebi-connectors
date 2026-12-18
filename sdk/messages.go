@@ -168,6 +168,7 @@ const (
 	FeatureSecretsSet     = "secrets.set"
 	FeatureSecretsUpdate  = "secrets.update"
 	FeatureSecretsDelete  = "secrets.delete"
+	FeatureLoginHome      = "login.home"
 )
 
 // MaxLine is the largest line on the wire (4 MiB).

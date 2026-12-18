@@ -53,7 +53,7 @@ func ServeCommand(version, clientID string) *cli.Command {
 			if err != nil {
 				return err
 			}
-			return sdk.Serve(ctx, a)
+			return sdk.Serve(ctx, a, sdk.WithLoginHome())
 		},
 	}
 }

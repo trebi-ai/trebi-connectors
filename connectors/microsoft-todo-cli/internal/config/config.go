@@ -1,7 +1,9 @@
 // Package config finds the folder of the login and the Microsoft app. It
 // is the only code that reads the home folder and the settings env names.
-// In Trebi mode (TREBI_STATE_DIR is set) the login is in the state folder,
-// only `serve` writes it, and the app comes from the connection inputs.
+// In Trebi mode (TREBI_STATE_DIR is set) the login is in the login folder:
+// the folder in TREBI_LOGIN_DIR for a separate login, else the standalone
+// login folder. Only `serve` writes it, and the app comes from the
+// connection inputs.
 package config
 
 import (
@@ -12,7 +14,7 @@ import (
 	"github.com/trebi-ai/trebi-connectors/sdk"
 )
 
-// AuthFile is the login file in the state folder.
+// AuthFile is the login file in the login folder.
 const AuthFile = "auth.json"
 
 // Env names of the Microsoft app. They are also the connection inputs.
@@ -26,7 +28,8 @@ const DefaultTenant = "common"
 
 // Settings tell where the login is and which Microsoft app logs in.
 type Settings struct {
-	StateDir string // the folder of auth.json and the adapter state
+	StateDir string // the folder of the adapter state
+	LoginDir string // the folder of auth.json
 	Trebi    bool
 	ClientID string // the Entra public client
 	Tenant   string // common, consumers, organizations, or a tenant id
@@ -34,7 +37,7 @@ type Settings struct {
 }
 
 // AuthPath is the path of the login file.
-func (s Settings) AuthPath() string { return filepath.Join(s.StateDir, AuthFile) }
+func (s Settings) AuthPath() string { return filepath.Join(s.LoginDir, AuthFile) }
 
 // Flags are the flag values of the app. Empty means not set.
 type Flags struct {
@@ -47,7 +50,7 @@ type Flags struct {
 // is an error. Standalone, the order is the flag, the env, then the build.
 func Resolve(f Flags, buildID string) (Settings, error) {
 	if t, ok := sdk.FromEnv(); ok {
-		s := Settings{StateDir: t.StateDir, Trebi: true}
+		s := Settings{StateDir: t.StateDir, LoginDir: t.LoginHome(standaloneDir()), Trebi: true}
 		if f.ClientID != "" || f.Tenant != "" {
 			return s, fmt.Errorf("--client-id, --tenant: %w", sdk.ErrTrebiSets)
 		}
@@ -58,8 +61,8 @@ func Resolve(f Flags, buildID string) (Settings, error) {
 		s.Tenant, _ = pick(source{os.Getenv(EnvTenant), ""}, source{DefaultTenant, ""})
 		return s, nil
 	}
-	home, _ := os.UserHomeDir() //nolint:errcheck // an empty home gives a relative path
-	s := Settings{StateDir: filepath.Join(home, ".cli-tools", "microsoft-todo-cli")}
+	dir := standaloneDir()
+	s := Settings{StateDir: dir, LoginDir: dir}
 	s.ClientID, s.Source = pick(
 		source{f.ClientID, "flag (--client-id)"},
 		source{os.Getenv(EnvClientID), "env (" + EnvClientID + ")"},
@@ -67,6 +70,13 @@ func Resolve(f Flags, buildID string) (Settings, error) {
 	)
 	s.Tenant, _ = pick(source{f.Tenant, ""}, source{os.Getenv(EnvTenant), ""}, source{DefaultTenant, ""})
 	return s, nil
+}
+
+// standaloneDir is the login folder of the standalone tool:
+// ~/.cli-tools/microsoft-todo-cli.
+func standaloneDir() string {
+	home, _ := os.UserHomeDir() //nolint:errcheck // an empty home gives a relative path
+	return filepath.Join(home, ".cli-tools", "microsoft-todo-cli")
 }
 
 type source struct{ value, name string }

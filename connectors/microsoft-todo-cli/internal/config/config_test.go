@@ -22,8 +22,13 @@ func TestResolveTrebiMode(t *testing.T) {
 		t.Fatal("--tenant in Trebi mode must fail")
 	}
 	s, err := Resolve(Flags{}, "build")
-	if err != nil || !s.Trebi || s.StateDir != dir || s.ClientID != "build" || s.Tenant != DefaultTenant {
+	if err != nil || !s.Trebi || s.StateDir != dir || s.LoginDir != filepath.Join(os.Getenv("HOME"), ".cli-tools", "microsoft-todo-cli") || s.ClientID != "build" || s.Tenant != DefaultTenant {
 		t.Fatalf("defaults: %+v %v", s, err)
+	}
+	login := t.TempDir()
+	t.Setenv(sdk.EnvLoginDir, login)
+	if s, _ := Resolve(Flags{}, "build"); s.LoginDir != login || s.AuthPath() != filepath.Join(login, AuthFile) {
+		t.Fatalf("separate login: %+v", s)
 	}
 	t.Setenv(EnvClientID, "input")
 	t.Setenv(EnvTenant, "consumers")

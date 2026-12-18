@@ -189,12 +189,14 @@ func EmitterFrom(ctx context.Context) Emitter {
 type Option func(*config)
 
 type config struct {
-	in       io.Reader
-	out      io.Writer
-	stateDir string
-	cacheDir string
-	log      *slog.Logger
-	maxSent  int
+	in        io.Reader
+	out       io.Writer
+	stateDir  string
+	cacheDir  string
+	loginDir  string
+	loginHome bool
+	log       *slog.Logger
+	maxSent   int
 }
 
 // WithIO replaces stdin and stdout.
@@ -212,6 +214,12 @@ func WithCacheDir(dir string) Option { return func(c *config) { c.cacheDir = dir
 // WithLogger replaces the logger. The default is slog.Default().
 func WithLogger(l *slog.Logger) Option { return func(c *config) { c.log = l } }
 
+// WithLoginHome adds FeatureLoginHome to the features of initialize. A
+// program whose login store allows more than one reader calls it: the
+// program keeps its login in its own home, or in TREBI_LOGIN_DIR for a
+// separate login.
+func WithLoginHome() Option { return func(c *config) { c.loginHome = true } }
+
 var (
 	// ErrLineTooLong is a line over MaxLine.
 	ErrLineTooLong = errors.New("line over 4 MiB")
@@ -227,7 +235,7 @@ const stopWait = 3 * time.Second
 // stdin, or the end of ctx.
 func Serve(ctx context.Context, a Adapter, opts ...Option) error {
 	env, _ := FromEnv()
-	cfg := config{in: os.Stdin, out: os.Stdout, stateDir: env.StateDir, cacheDir: env.CacheDir, maxSent: defaultMaxSent}
+	cfg := config{in: os.Stdin, out: os.Stdout, stateDir: env.StateDir, cacheDir: env.CacheDir, loginDir: env.LoginDir, maxSent: defaultMaxSent}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -235,7 +243,7 @@ func Serve(ctx context.Context, a Adapter, opts ...Option) error {
 		cfg.log = slog.Default()
 	}
 	if fu, ok := a.(FolderUser); ok {
-		if err := fu.UseFolders(Trebi{StateDir: cfg.stateDir, CacheDir: cfg.cacheDir}); err != nil {
+		if err := fu.UseFolders(Trebi{StateDir: cfg.stateDir, CacheDir: cfg.cacheDir, LoginDir: cfg.loginDir}); err != nil {
 			return fmt.Errorf("use folders: %w", err)
 		}
 	}
@@ -243,7 +251,7 @@ func Serve(ctx context.Context, a Adapter, opts ...Option) error {
 	if err != nil {
 		return err
 	}
-	s := &session{a: a, out: cfg.out, log: cfg.log.With("logger", "trebi_sdk"), sent: sent, flows: map[string]*flow{}, sending: map[string]chan struct{}{}}
+	s := &session{a: a, out: cfg.out, log: cfg.log.With("logger", "trebi_sdk"), sent: sent, flows: map[string]*flow{}, sending: map[string]chan struct{}{}, loginHome: cfg.loginHome}
 	s.log.Info("serve started")
 	return s.run(ctx, cfg.in)
 }
@@ -262,16 +270,17 @@ type session struct {
 	// a room and the dedupe exact.
 	sending map[string]chan struct{}
 
-	mu       sync.Mutex
-	init     *InitializeResult
-	features map[string]bool
-	events   map[string]bool // declared event types; nil before initialize
-	ready    bool
-	starting bool
-	queue    [][]byte
-	flows    map[string]*flow
-	nflows   int
-	missing  *MissingInput // set when Initialize reports a missing input
+	mu        sync.Mutex
+	loginHome bool
+	init      *InitializeResult
+	features  map[string]bool
+	events    map[string]bool // declared event types; nil before initialize
+	ready     bool
+	starting  bool
+	queue     [][]byte
+	flows     map[string]*flow
+	nflows    int
+	missing   *MissingInput // set when Initialize reports a missing input
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -410,6 +419,9 @@ func (s *session) initialize(m inMsg) {
 	}
 	res.Protocol = Protocol
 	res.Features = deriveFeatures(s.a, res.Features)
+	if s.loginHome && !slices.Contains(res.Features, FeatureLoginHome) {
+		res.Features = append(res.Features, FeatureLoginHome)
+	}
 	res.Events = orEmpty(res.Events)
 	res.Features = orEmpty(res.Features)
 	s.mu.Lock()

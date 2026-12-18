@@ -1,9 +1,8 @@
-// Package config picks between the two modes. In Trebi mode
-// (TREBI_STATE_DIR is set) the program uses the default infisical login of
-// this machine, and the input INFISICAL_DOMAIN gives the server. This is the
-// one exception to the rule that Trebi mode reads only the env and the state
-// folder: infisical keeps its own login on the machine. Standalone, --profile
-// and --domain select another login or server.
+// Package config picks between the two modes. The program lists the
+// login.home feature: its login is the default infisical login of this
+// machine. In Trebi mode (TREBI_STATE_DIR is set) it uses that login, reads
+// no config file of infisical, and the input INFISICAL_DOMAIN gives the
+// server. Standalone, --profile and --domain select another login or server.
 package config
 
 import (

@@ -213,10 +213,10 @@ With no `TREBI_STATE_DIR` in the env, `slack-cli` is a normal CLI. It keeps the 
 
 Trebi starts `slack-cli serve` with `TREBI_STATE_DIR` set. This is Trebi mode. The Trebi values win over everything:
 
-- The workspaces are in `config.toml` in `TREBI_STATE_DIR`. The CLI does not read `~/.cli-tools/slack-cli` or `SLACK_CLI_CONFIG`.
+- The workspaces are in `config.toml` in the login folder: `TREBI_LOGIN_DIR` for a separate login, else `~/.cli-tools/slack-cli`. The CLI does not read `SLACK_CLI_CONFIG`.
 - `auth import`, `auth slk`, `auth add`, `auth use`, and `auth remove` fail with "Set this value in Trebi".
 - The name caches are in `TREBI_CACHE_DIR`, or in the state folder when that variable is not set.
-- `serve` is the one writer of the state folder. It saves a new session token there when the old one expires. A CLI command in a job reads the state and does not write it.
+- `serve` saves a new session token in the login folder when the old one expires. A CLI command in a job reads the login folder and does not write it.
 - The login methods of `serve` write the workspaces to the state. Log out removes them.
 - With no workspace in the state, `serve` starts and sends `status` `auth_required` with the reason `logged_out`.
 

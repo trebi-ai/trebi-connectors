@@ -101,12 +101,12 @@ Warning: whatsapp-cli uses the WhatsApp Web protocol. WhatsApp can ban an accoun
 ## slack-cli
 
 - Login methods: `desktop` and `slk` (existing) show one `Workspaces` field with a choice for each signed-in workspace; the saved workspaces are preselected, or all when none is saved. `token` (xoxp-/xoxb-) and `session` (xoxc- and the `d` cookie) are key methods of the adapter. Each method checks the token with `auth.test` and adds or replaces workspaces. `auth/logout` removes all workspaces.
-- The connection follows every workspace in `config.toml` in the state folder. With no workspace, the status is `auth_required` with reason `logged_out`. `status` and `auth/status` have one row in `accounts` per workspace. When Slack rejects one workspace, the others keep running, and the status is `auth_required` with the message "Slack rejected the login for <team>. Log in again."
+- The connection follows every workspace in `config.toml` in the login folder (`TREBI_LOGIN_DIR` for a separate login, else `~/.cli-tools/slack-cli`). With no workspace, the status is `auth_required` with reason `logged_out`. `status` and `auth/status` have one row in `accounts` per workspace. When Slack rejects one workspace, the others keep running, and the status is `auth_required` with the message "Slack rejected the login for <team>. Log in again."
 - A workspace with a xoxp-/xoxb- token gives actions only. Its account row says "Live events need the Slack app login or a browser session."
 - Events: `message`, `mention`, `message.edited`, `message.deleted`, `reaction`, `channel.join`. A message that names you is a `message` and a `mention`. The message id is `<team>/<channel>/<ts>`, and the room id is `<team>/<channel>`.
 - Features: none. The connector does not send messages.
 - Operations: `search` and `history`, as `slack-op <name>` with a JSON input on stdin. `slack-op` is a copy of `slack-cli` that `scripts/build.sh` writes next to the program, because an operation program must not also be a run command.
-- A session token can expire. `serve` makes a new one from the cookie and saves it in the state folder. A CLI command in a job does not write the state.
+- A session token can expire. `serve` makes a new one from the cookie and saves it in the login folder. A CLI command in a job does not write the state.
 - `serve --sandbox` runs the adapter over `internal/fakeslack`, a fake Web API and socket in the same process.
 
 Warning: slack-cli uses the session of the Slack app on this computer. Slack does not support this officially.
@@ -124,7 +124,7 @@ Warning: slack-cli uses the session of the Slack app on this computer. Slack doe
 ## bitwarden-cli
 
 - Secret source for the Bitwarden vault that `rbw` has open on this machine. `rbw` must be installed and logged in. The program never runs `rbw login`.
-- Login: `existing`, "Uses the login of this machine". It uses the default `rbw` login (an exception to rule 9 in `AGENTS.md`). `auth/begin` runs `rbw unlock`, and the prompt of `rbw` opens on this machine. A locked vault gives `auth_required` with reason `locked`. The program asks `rbw unlocked` before each call, because a locked `rbw` opens a prompt on any other command. It checks the lock every 30 s.
+- Login: `existing`, "Uses the login of this machine". It lists `login.home` and uses the default `rbw` login. `auth/begin` runs `rbw unlock`, and the prompt of `rbw` opens on this machine. A locked vault gives `auth_required` with reason `locked`. The program asks `rbw unlocked` before each call, because a locked `rbw` opens a prompt on any other command. It checks the lock every 30 s.
 - Ref: `Folder/Item#field`. The field is `password` (default), `username`, `notes`, or the name of a custom field. A ref with no match goes into `missing`.
 - `resolve` reads each value through the `rbw` agent with `rbw get`. `list` runs `rbw list` once, then filters by scope, folder, and query, and cuts the page in the program. The page token is the last ref in base64.
 - `set`, `update`: `rbw add` and `rbw edit` open an editor on a temp file. The program starts `rbw` with itself as the editor through a link named `bitwarden-editor`. The value goes through a pipe on file descriptor 3, never on argv or in the env. `rbw` can change only the password and the notes. The program runs `rbw sync` after each write. `delete` runs `rbw remove`.

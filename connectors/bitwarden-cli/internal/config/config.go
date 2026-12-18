@@ -1,8 +1,7 @@
-// Package config picks between the two modes. In Trebi mode
-// (TREBI_STATE_DIR is set) the program uses the default rbw login of this
-// machine. This is the one exception to the rule that Trebi mode reads only
-// the env and the state folder: rbw keeps its own login on the machine.
-// Standalone, --profile selects another rbw profile.
+// Package config picks between the two modes. The program lists the
+// login.home feature: its login is the default rbw login of this machine.
+// In Trebi mode (TREBI_STATE_DIR is set) it uses that login and reads no
+// config file of rbw. Standalone, --profile selects another rbw profile.
 package config
 
 import (

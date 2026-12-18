@@ -45,9 +45,9 @@ Each command takes named flags, so the flags work in any order. `--list` takes a
 Trebi starts `microsoft-todo-cli serve` with `TREBI_STATE_DIR` set. This is Trebi mode:
 
 - The app id and the tenant come from the connection inputs `MICROSOFT_TODO_CLIENT_ID` and `MICROSOFT_TODO_TENANT`. Without `MICROSOFT_TODO_CLIENT_ID`, the app of the build logs in. `--client-id` and `--tenant` fail with "Trebi sets this value".
-- The login is only in `TREBI_STATE_DIR/auth.json`. The person logs in from the connection in Trebi with a device code. `serve` writes the file.
+- The login is only in `auth.json` in the login folder (`TREBI_LOGIN_DIR` for a separate login, else `~/.cli-tools/microsoft-todo-cli`). The person logs in from the connection in Trebi with a device code. `serve` writes the file.
 - `auth login` and `auth logout` fail with "Set this value in Trebi".
-- The CLI commands in a job read `auth.json` and keep a refreshed token in memory. Only `serve` writes the state folder.
+- The CLI commands in a job read `auth.json` and keep a refreshed token in memory. Only `serve` writes the state folder and the login folder.
 - With no login, `serve` starts and sends `status` `auth_required`.
 - `serve` keeps the subscriptions and the delta links in `microsoft-todo-state.json` in the state folder.
 

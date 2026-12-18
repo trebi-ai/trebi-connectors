@@ -72,7 +72,7 @@ Trebi mode it keeps the workspaces in a temp folder.`,
 					return cl
 				}
 			}
-			return sdk.Serve(ctx, serve.New(opts))
+			return sdk.Serve(ctx, serve.New(opts), sdk.WithLoginHome())
 		},
 	}
 }

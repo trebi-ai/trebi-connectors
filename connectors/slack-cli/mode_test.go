@@ -33,12 +33,10 @@ func runMode(t *testing.T, args ...string) (string, error) {
 // writeConfig saves a config with one workspace at path.
 func writeConfig(t *testing.T, path, name string) {
 	t.Helper()
-	t.Setenv("SLACK_CLI_CONFIG", path)
-	os.Unsetenv("TREBI_STATE_DIR") //nolint:errcheck // t.Setenv restores it
-	c, err := config.Load()
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	c := config.New(path)
 	c.Set(name, config.Workspace{Token: "xoxb-" + name, TeamID: "T" + name})
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
@@ -50,26 +48,25 @@ func home(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
 	t.Setenv("HOME", h)
-	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "SLACK_WORKSPACE"} {
+	for _, k := range []string{"TREBI_STATE_DIR", "TREBI_CACHE_DIR", "TREBI_LOGIN_DIR", "SLACK_WORKSPACE"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
 	}
 	writeConfig(t, filepath.Join(h, ".cli-tools", "slack-cli", "config.toml"), "fromhome")
 	writeConfig(t, filepath.Join(h, "other.toml"), "fromenv")
+	t.Setenv("SLACK_CLI_CONFIG", filepath.Join(h, "other.toml"))
 	return h
 }
 
 func TestTrebiMode(t *testing.T) {
 	home(t)
 	state := t.TempDir()
+	writeConfig(t, filepath.Join(state, "config.toml"), "fromstate")
 	t.Setenv("TREBI_STATE_DIR", state)
 
 	out, err := runMode(t, "auth", "list")
-	if err != nil || strings.Contains(out, "fromhome") || strings.Contains(out, "fromenv") || !strings.Contains(out, "log in to Slack in Trebi") {
-		t.Fatalf("auth list must not read the home or SLACK_CLI_CONFIG store: %q %v", out, err)
-	}
-	if _, err := runMode(t, "auth", "show"); err == nil || !strings.Contains(err.Error(), "log in to Slack in Trebi") {
-		t.Fatalf("auth show with an empty state: %v", err)
+	if err != nil || !strings.Contains(out, "fromhome") || strings.Contains(out, "fromenv") || strings.Contains(out, "fromstate") {
+		t.Fatalf("auth list must read the home login store, not SLACK_CLI_CONFIG: %q %v", out, err)
 	}
 	for _, args := range [][]string{
 		{"auth", "import"},
@@ -83,12 +80,10 @@ func TestTrebiMode(t *testing.T) {
 		}
 	}
 
-	t.Setenv("TREBI_STATE_DIR", "")
-	writeConfig(t, filepath.Join(state, "config.toml"), "fromstate")
-	t.Setenv("TREBI_STATE_DIR", state)
+	t.Setenv("TREBI_LOGIN_DIR", state)
 	out, err = runMode(t, "auth", "show")
 	if err != nil || !strings.Contains(out, "Name:      fromstate") || !strings.Contains(out, filepath.Join(state, "config.toml")) {
-		t.Fatalf("auth show must read the state store: %q %v", out, err)
+		t.Fatalf("auth show must read the separate login store: %q %v", out, err)
 	}
 	if got := config.CacheDir(); got != state {
 		t.Fatalf("cache folder with no TREBI_CACHE_DIR = %q, want %q", got, state)

@@ -270,6 +270,7 @@ func fixtureTypes() map[string]func() any {
 	return map[string]func() any{
 		"initialize.request":            func() any { return &InitializeParams{} },
 		"initialize.result":             func() any { return &InitializeResult{} },
+		"initialize.result.login_home":  func() any { return &InitializeResult{} },
 		"initialized":                   func() any { return &Empty{} },
 		"ping.request":                  func() any { return &Empty{} },
 		"ping.result":                   func() any { return &Empty{} },

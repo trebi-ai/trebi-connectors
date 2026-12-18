@@ -1,7 +1,8 @@
 // Package config loads and saves the slack-cli config file. It is the only
 // code that picks between the two modes. In Trebi mode (TREBI_STATE_DIR is
-// set) the config file is in the state folder, and the home folder and
-// SLACK_CLI_CONFIG are not read.
+// set) the config file is in the login folder: the folder in TREBI_LOGIN_DIR
+// for a separate login, else the standalone login folder. SLACK_CLI_CONFIG is
+// not read.
 package config
 
 import (
@@ -84,12 +85,22 @@ func TokenKind(t string) string {
 	return ""
 }
 
-// Dir returns the config folder: the state folder in Trebi mode, else
+// Dir returns the config folder: the login folder in Trebi mode, else
 // ~/.cli-tools/slack-cli.
 func Dir() (string, error) {
-	if t, ok := sdk.FromEnv(); ok {
-		return t.StateDir, nil
+	standalone, err := standaloneDir()
+	if err != nil {
+		return "", err
 	}
+	if t, ok := sdk.FromEnv(); ok {
+		return t.LoginHome(standalone), nil
+	}
+	return standalone, nil
+}
+
+// standaloneDir is the login folder of the standalone tool:
+// ~/.cli-tools/slack-cli.
+func standaloneDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

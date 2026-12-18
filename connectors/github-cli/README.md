@@ -40,7 +40,7 @@ Outside Trebi, `gh` of the build folder runs `gh-bin` with no change.
 Add the GitHub connector from the catalog. Trebi runs `github-cli serve` with `TREBI_STATE_DIR`. In this mode the token comes from the first of:
 
 1. The input "Personal access token" (`GITHUB_TOKEN`).
-2. `auth.json` in the state folder, which a login writes. `{"source":"device","token":"…"}` is a login with "Sign in with GitHub". `{"source":"gh"}` is a login with "Use the GitHub login on this machine": the program runs `gh auth token -h github.com` of the user each time it needs the token, and it keeps no copy. It skips its own folder in `PATH`, and it gives the child no token env.
+2. `auth.json` in the login folder (`TREBI_LOGIN_DIR` for a separate login, else `~/.cli-tools/github-cli`), which a login writes. `{"source":"device","token":"…"}` is a login with "Sign in with GitHub". `{"source":"gh"}` is a login with "Use the GitHub login on this machine": the program runs `gh auth token -h github.com` of the user each time it needs the token, and it keeps no copy. It skips its own folder in `PATH`, and it gives the child no token env.
 
 The `--token` flag fails with "Trebi sets this value". A logout deletes `auth.json`. It never runs `gh auth logout`.
 

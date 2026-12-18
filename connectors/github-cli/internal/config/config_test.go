@@ -33,7 +33,9 @@ func fakeGH(t *testing.T, token string) string {
 func TestResolveTrebiMode(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv(sdk.EnvStateDir, dir)
+	t.Setenv(sdk.EnvLoginDir, dir)
 	t.Setenv(EnvToken, "")
 	t.Setenv(EnvGHToken, "gh-standalone")
 	t.Setenv("PATH", fakeGH(t, "from-gh"))
@@ -69,10 +71,48 @@ func TestResolveTrebiMode(t *testing.T) {
 	}
 }
 
+func TestResolveLoginHome(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	state := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(sdk.EnvStateDir, state)
+	t.Setenv(sdk.EnvLoginDir, "")
+	t.Setenv(EnvToken, "")
+	t.Setenv("PATH", t.TempDir())
+	s, err := Resolve(ctx, "")
+	if err != nil || s.Login == nil {
+		t.Fatalf("resolve: %+v %v", s, err)
+	}
+	if err := s.Login.Save(LoginRecord{Source: SourceDevice, Token: "from-home"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".cli-tools", "github-cli", AuthFile)); err != nil || !strings.Contains(string(data), "from-home") {
+		t.Fatalf("machine login file: %s %v", data, err)
+	}
+	if s, _ := Resolve(ctx, ""); s.Token != "from-home" {
+		t.Fatalf("machine login: %+v", s)
+	}
+	login := t.TempDir()
+	t.Setenv(sdk.EnvLoginDir, login)
+	s, _ = Resolve(ctx, "")
+	if s.Token != "" {
+		t.Fatalf("separate login must start empty: %+v", s)
+	}
+	if err := s.Login.Save(LoginRecord{Source: SourceDevice, Token: "from-own"}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := Resolve(ctx, ""); s.Token != "from-own" {
+		t.Fatalf("separate login: %+v", s)
+	}
+}
+
 func TestResolveGHLoggedOut(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv(sdk.EnvStateDir, dir)
+	t.Setenv(sdk.EnvLoginDir, dir)
 	t.Setenv(EnvToken, "")
 	t.Setenv("PATH", fakeGH(t, ""))
 	if err := NewLoginStore(dir).Save(LoginRecord{Source: SourceGH}); err != nil {

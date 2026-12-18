@@ -207,7 +207,7 @@ func (a *app) remove(ctx context.Context, c *cli.Command) error {
 func (a *app) serve(ctx context.Context, _ *cli.Command) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return sdk.Serve(ctx, a.vault)
+	return sdk.Serve(ctx, a.vault, sdk.WithLoginHome())
 }
 
 var skillsMarks = skills.Marks{

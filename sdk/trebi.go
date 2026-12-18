@@ -16,18 +16,33 @@ import (
 const (
 	EnvStateDir = "TREBI_STATE_DIR"
 	EnvCacheDir = "TREBI_CACHE_DIR"
+	// EnvLoginDir is set only for a separate login. A program that lists
+	// login.home keeps that login in this folder, and keeps the login of
+	// this machine in its own home when the env is empty.
+	EnvLoginDir = "TREBI_LOGIN_DIR"
 )
 
 // Trebi is the folder contract that the daemon gives to a program.
 type Trebi struct {
 	StateDir string // TREBI_STATE_DIR: durable data
 	CacheDir string // TREBI_CACHE_DIR: data that the program can build again
+	LoginDir string // TREBI_LOGIN_DIR: a separate login; empty for the login of this machine
 }
 
 // FromEnv reads the contract. ok is false outside Trebi.
 func FromEnv() (t Trebi, ok bool) {
-	t = Trebi{StateDir: os.Getenv(EnvStateDir), CacheDir: os.Getenv(EnvCacheDir)}
+	t = Trebi{StateDir: os.Getenv(EnvStateDir), CacheDir: os.Getenv(EnvCacheDir), LoginDir: os.Getenv(EnvLoginDir)}
 	return t, t.StateDir != ""
+}
+
+// LoginHome returns the folder of the login: LoginDir when it is set, else
+// the standalone login folder of the program. A program that lists
+// FeatureLoginHome uses it for its login.
+func (t Trebi) LoginHome(standalone string) string {
+	if t.LoginDir != "" {
+		return t.LoginDir
+	}
+	return standalone
 }
 
 // WriteFileAtomic writes b to path through the temp file path+".tmp", a
