@@ -1,0 +1,13 @@
+# demo-cli skills
+
+Print one with `demo-cli skills demo-cli`. Print a sub-file with `demo-cli skills demo-cli/<FILE>`.
+
+## demo-cli (SKILL.md, 0.2 KB)
+
+Use demo-cli.
+
+Sub-files:
+- `references/planning.md` (0.1 KB): Plan the work.
+- `references/setup.md` (0.1 KB): Set up the login.
+
+Run `demo-cli skills commands` for the commands.

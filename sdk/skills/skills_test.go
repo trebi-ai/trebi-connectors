@@ -3,6 +3,7 @@ package skills
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -190,7 +191,8 @@ func TestRewriteLinks(t *testing.T) {
 		name, file, md, want string
 	}{
 		{"guide to topic", "SKILL.md", "See [planning](references/planning.md).", "See planning (run `x skills planning`)."},
-		{"topic to guide", "references/a.md", "Back to [the guide](../SKILL.md).", "Back to the guide (run `x skills`)."},
+		{"guide to guide", "SKILL.md", "See [the guide](SKILL.md).", "See the guide (run `x skills demo`)."},
+		{"topic to guide", "references/a.md", "Back to [the guide](../SKILL.md).", "Back to the guide (run `x skills demo`)."},
 		{"topic to topic", "references/a.md", "See [b](b.md) and [c](./c.md).", "See b (run `x skills b`) and c (run `x skills c`)."},
 		{"fragment", "SKILL.md", "See [it](references/b.md#part-two).", "See it (run `x skills b`)."},
 		{"absolute URL", "SKILL.md", "See [docs](https://example.com/references/b.md).", "See [docs](https://example.com/references/b.md)."},
@@ -199,7 +201,7 @@ func TestRewriteLinks(t *testing.T) {
 		{"code in the text", "SKILL.md", "See [`b` tasks](references/b.md).", "See `b` tasks (run `x skills b`)."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := rewriteLinks(tc.md, tc.file, "x"); got != tc.want {
+			if got := rewriteLinks(tc.md, tc.file, "x", "demo"); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -253,26 +255,83 @@ func TestRenderGuideErrors(t *testing.T) {
 	}
 }
 
+func golden(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func writeGolden(t *testing.T, path, got string) {
+	t.Helper()
+	if os.Getenv("UPDATE_GOLDEN") == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenderIndex(t *testing.T) {
+	got := run(t, testSkill())
+	const path = "testdata/index.golden"
+	writeGolden(t, path, got)
+	if want := golden(t, path); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestRunIndex(t *testing.T) {
 	out := run(t, testSkill())
-	if !strings.HasPrefix(out, "# demo-cli\n") {
-		t.Fatalf("the output does not start with the guide body:\n%s", out)
-	}
 	contains(t, out,
-		"Plan with planning (run `demo-cli skills planning`).",
-		"\n## Topics\n\n- `planning` (0.1 KB): Plan the work.\n- `setup` (0.1 KB): Set up the login.\n",
-		"## Command reference\n\nRun `demo-cli skills commands` for the commands.",
+		"# demo-cli skills\n",
+		"Print one with `demo-cli skills demo-cli`. Print a sub-file with `demo-cli skills demo-cli/<FILE>`.",
+		"## demo-cli",
+		"Use demo-cli.",
+		"references/planning.md",
+		"references/setup.md",
+		"skills commands",
 	)
-	lacks(t, out, "description: Use demo-cli.", "<!--")
+	lacks(t, out, "Plan with planning", "description: Use demo-cli.", "<!--")
 
 	if got := run(t, testSkill(), "--raw"); got != guideMD {
 		t.Fatalf("--raw: got %q", got)
 	}
 }
 
+func TestRunSkillByName(t *testing.T) {
+	out := run(t, testSkill(), "demo-cli")
+	want := "# demo-cli\n\nPlan with planning (run `demo-cli skills planning`).\n\nLog in with `demo-cli auth login`.\n\nEnd.\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	if got := run(t, testSkill(), "demo-cli", "--raw"); got != guideMD {
+		t.Fatalf("--raw: got %q", got)
+	}
+}
+
+func TestRunSubFile(t *testing.T) {
+	out := run(t, testSkill(), "demo-cli/references/planning.md")
+	want := "# Planning\n\nBack to the guide (run `demo-cli skills demo-cli`). See setup (run `demo-cli skills setup`).\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	if short := run(t, testSkill(), "planning"); short != out {
+		t.Fatalf("short form gave %q, want %q", short, out)
+	}
+	if got := run(t, testSkill(), "demo-cli/references/planning.md", "--raw"); got != planningMD {
+		t.Fatalf("--raw: got %q", got)
+	}
+}
+
 func TestRunTopic(t *testing.T) {
 	out := run(t, testSkill(), "planning")
-	want := "# Planning\n\nBack to the guide (run `demo-cli skills`). See setup (run `demo-cli skills setup`).\n"
+	want := "# Planning\n\nBack to the guide (run `demo-cli skills demo-cli`). See setup (run `demo-cli skills setup`).\n"
 	if out != want {
 		t.Fatalf("got %q, want %q", out, want)
 	}
@@ -281,9 +340,16 @@ func TestRunTopic(t *testing.T) {
 	}
 }
 
-func TestRunUnknownTopic(t *testing.T) {
+func TestRunUnknownRef(t *testing.T) {
 	msg := runErr(t, testSkill(), "nope")
-	contains(t, msg, `unknown topic "nope"`, "planning", "setup")
+	contains(t, msg, `unknown ref "nope"`, "demo-cli", "demo-cli/references/planning.md", "demo-cli/references/setup.md", "planning", "setup")
+	msg = runErr(t, testSkill(), "demo-cli/nope.md")
+	contains(t, msg, `unknown ref "demo-cli/nope.md"`, "demo-cli/references/planning.md", "setup")
+}
+
+func TestRunOldExport(t *testing.T) {
+	contains(t, runErr(t, testSkill(), "export", "x"), "use --export <dir>")
+	contains(t, runErr(t, testSkill(), "export"), "use --export <dir>")
 }
 
 func TestRunCommands(t *testing.T) {
@@ -336,14 +402,17 @@ func TestRunCommandsUnknown(t *testing.T) {
 
 func TestOmitStandalone(t *testing.T) {
 	s := testSkill()
-	contains(t, run(t, s), "auth login", "`setup`")
+	contains(t, run(t, s), "references/setup.md", "references/planning.md")
+	contains(t, run(t, s, "demo-cli"), "auth login")
 	contains(t, run(t, s, "commands"), "`listen`", "--token")
 	contains(t, run(t, s, "setup"), "# Setup")
 
 	s.OmitStandalone = true
 	index := run(t, s)
-	lacks(t, index, "auth login", "`setup`")
-	contains(t, index, "End.")
+	lacks(t, index, "`setup`", "references/setup.md")
+	contains(t, index, "references/planning.md")
+	contains(t, run(t, s, "demo-cli"), "End.")
+	lacks(t, run(t, s, "demo-cli"), "auth login")
 	root := run(t, s, "commands")
 	lacks(t, root, "listen", "--token")
 	contains(t, root, "--timeout")
@@ -388,8 +457,8 @@ func TestDocJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(run(t, s, "--json")), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc["bin"] != "demo-cli" || doc["version"] != "1.2.3" {
-		t.Fatalf("bin or version: %v", doc)
+	if doc["bin"] != "demo-cli" || doc["name"] != "demo-cli" || doc["version"] != "1.2.3" {
+		t.Fatalf("bin, name, or version: %v", doc)
 	}
 	topics := doc["topics"].([]any)
 	if len(topics) != 1 || topics[0].(map[string]any)["name"] != "planning" {
@@ -429,34 +498,218 @@ func TestDocJSON(t *testing.T) {
 
 func TestExport(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
-	if err := os.MkdirAll(filepath.Join(dir, "references"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string]string{"references/old.md": "old", "references/keep.txt": "keep", "other.md": "other"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+	sibling := filepath.Join(dir, "other")
+	for _, p := range []string{"demo-cli/references/old.md", "demo-cli/references/keep.txt", "demo-cli/other.md", "other/keep.md"} {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(p), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	run(t, testSkill(), "export", dir)
+	run(t, testSkill(), "--export", dir)
 	for name, f := range testFiles() {
-		got, err := os.ReadFile(filepath.Join(dir, name))
+		p := filepath.Join(dir, "demo-cli", filepath.FromSlash(name))
+		got, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got, f.Data) {
 			t.Errorf("%s differs", name)
 		}
-		if st, _ := os.Stat(filepath.Join(dir, name)); st.Mode().Perm() != 0o644 {
+		if st, _ := os.Stat(p); st.Mode().Perm() != 0o644 {
 			t.Errorf("%s: mode %v", name, st.Mode().Perm())
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "references/old.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "demo-cli", "references", "old.md")); !os.IsNotExist(err) {
 		t.Errorf("references/old.md is still there: %v", err)
 	}
-	for _, name := range []string{"references/keep.txt", "other.md"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+	for _, name := range []string{"demo-cli/references/keep.txt", "demo-cli/other.md", "other/keep.md"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
 			t.Errorf("%s is gone: %v", name, err)
 		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(sibling, "keep.md")); string(got) != "other/keep.md" {
+		t.Errorf("sibling changed: %q", got)
+	}
+}
+
+func TestSetupGolden(t *testing.T) {
+	dir := t.TempDir()
+	if err := testSkill().Setup(dir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "demo-cli", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "testdata/setup/SKILL.md"
+	writeGolden(t, path, string(got))
+	if want := golden(t, path); string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "demo-cli", "SKILL.md")); st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode().Perm())
+	}
+	lacks(t, string(got), "1.2.3", "Version:", "v0.")
+
+	s := testSkill()
+	const folded = "---\nname: demo-cli\ndescription: >\n  Folded line one\n  folded line two.\n---\n\n# demo-cli\n"
+	s.Files = fstest.MapFS{"SKILL.md": {Data: []byte(folded)}}
+	ptr, err := s.Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, string(ptr), "description: >\n  Folded line one\n  folded line two.\n")
+	contains(t, run(t, s), "Folded line one folded line two.")
+}
+
+func TestSetupStable(t *testing.T) {
+	a := testSkill()
+	b := testSkill()
+	b.Version = "9.9.9"
+	pa, err := a.Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := b.Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(pa, pb) {
+		t.Fatalf("pointers differ:\n%s\n%s", pa, pb)
+	}
+	da, db := t.TempDir(), t.TempDir()
+	if err := a.Setup(da); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Setup(db); err != nil {
+		t.Fatal(err)
+	}
+	fa, err := os.ReadFile(filepath.Join(da, "demo-cli", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb, err := os.ReadFile(filepath.Join(db, "demo-cli", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fa, fb) {
+		t.Fatalf("setup files differ:\n%s\n%s", fa, fb)
+	}
+}
+
+func TestSetupOmitStandalone(t *testing.T) {
+	s := testSkill()
+	s.OmitStandalone = true
+	p, err := s.Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, string(p), "demo-cli skills demo-cli/references/planning.md")
+	lacks(t, string(p), "references/setup.md", "Set up the login.")
+}
+
+func TestSetupRemovesReferences(t *testing.T) {
+	dir := t.TempDir()
+	refs := filepath.Join(dir, "demo-cli", "references")
+	if err := os.MkdirAll(refs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"old.md", "keep.txt"} {
+		if err := os.WriteFile(filepath.Join(refs, name), []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := testSkill().Setup(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(refs, "old.md")); !os.IsNotExist(err) {
+		t.Errorf("old.md is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(refs, "keep.txt")); err != nil {
+		t.Errorf("keep.txt is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "demo-cli", "SKILL.md")); err != nil {
+		t.Errorf("SKILL.md is missing: %v", err)
+	}
+}
+
+func TestSetupNoState(t *testing.T) {
+	home, tmp, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", tmp)
+	if err := testSkill().Setup(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{home, tmp} {
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("%s has %v", folder, entries)
+		}
+	}
+	top, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(top) != 1 || top[0].Name() != "demo-cli" {
+		t.Fatalf("%s has %v", dir, top)
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "demo-cli"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Name() != "SKILL.md" {
+		t.Fatalf("%s/demo-cli has %v", dir, files)
+	}
+}
+
+func TestTopicWithSkillName(t *testing.T) {
+	s := testSkill()
+	f := testFiles()
+	f["references/demo-cli.md"] = &fstest.MapFile{Data: []byte("---\ndescription: Same.\n---\n\nText.\n")}
+	s.Files = f
+	err := s.Validate()
+	if err == nil || !strings.Contains(err.Error(), `"demo-cli" is the skill name`) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReservedTopics(t *testing.T) {
+	for _, name := range []string{"commands", "export", "ls", "scan", "undo"} {
+		t.Run(name, func(t *testing.T) {
+			s := testSkill()
+			f := testFiles()
+			f["references/"+name+".md"] = &fstest.MapFile{Data: []byte("---\ndescription: Reserved.\n---\n\nText.\n")}
+			s.Files = f
+			err := s.Validate()
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%q is a reserved name", name)) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestPointerSharedLines(t *testing.T) {
+	ptr, err := testSkill().Pointer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := strings.ReplaceAll(SharedLines, "<cli>", "demo-cli")
+	shared = strings.ReplaceAll(shared, "<name>", "demo-cli")
+	head, bullets, ok := strings.Cut(shared, "- Run ")
+	if !ok {
+		t.Fatal("SharedLines has no bullets")
+	}
+	if !strings.Contains(string(ptr), strings.TrimSuffix(head, "\n\n")) {
+		t.Errorf("pointer lacks the fixed paragraphs:\n%s", ptr)
+	}
+	if !strings.Contains(string(ptr), "- Run "+bullets) {
+		t.Errorf("pointer lacks the bullets:\n%s", ptr)
 	}
 }
 
@@ -481,14 +734,22 @@ func TestRunFlagErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"commands", "--json"}, "--json does not work with commands"},
-		{[]string{"export"}, "export needs one folder"},
-		{[]string{"--raw", "export", "d"}, "--raw does not work with export"},
+		{[]string{"export"}, "use --export <dir>"},
+		{[]string{"export", "d"}, "use --export <dir>"},
+		{[]string{"--raw", "export", "d"}, "use --export <dir>"},
 		{[]string{"--raw", "--json"}, "use --raw or --json, not both"},
 		{[]string{"--json", "planning"}, "--json takes no topic"},
 		{[]string{"planning", "more"}, "too many arguments"},
 		{[]string{"--odd"}, "unknown flag --odd"},
+		{[]string{"--setup"}, "--setup needs one folder"},
+		{[]string{"--export"}, "--export needs one folder"},
+		{[]string{"--raw", "--setup", "d"}, "--raw does not work with --setup"},
+		{[]string{"--json", "--export", "d"}, "--json does not work with --export"},
+		{[]string{"--setup", "d", "extra"}, "--setup takes no other word"},
+		{[]string{"--setup", "d", "--export", "e"}, "use --setup or --export, not both"},
 	} {
 		contains(t, runErr(t, testSkill(), tc.args...), tc.want)
 	}
 	contains(t, run(t, testSkill(), "--help"), "Usage: demo-cli skills")
+	contains(t, run(t, testSkill(), "--help"), "--setup")
 }

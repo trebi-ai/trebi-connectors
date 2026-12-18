@@ -205,7 +205,7 @@ func relTarget(file, target string) (string, bool) {
 
 // rewriteLinks changes each relative link to a topic or to SKILL.md into the
 // command that prints it, because the agent reads the output, not the files.
-func rewriteLinks(md, file, bin string) string {
+func rewriteLinks(md, file, bin, name string) string {
 	return mapLinks(md, func(l link) string {
 		p, ok := relTarget(file, l.target)
 		if l.image || !ok {
@@ -214,7 +214,7 @@ func rewriteLinks(md, file, bin string) string {
 		cmd := ""
 		switch {
 		case p == "SKILL.md":
-			cmd = bin + " skills"
+			cmd = bin + " skills " + name
 		case path.Dir(p) == "references" && path.Ext(p) == ".md":
 			cmd = bin + " skills " + strings.TrimSuffix(path.Base(p), ".md")
 		default:
@@ -229,28 +229,30 @@ func rewriteLinks(md, file, bin string) string {
 }
 
 func (s *Skill) renderIndex(l *loaded) (string, error) {
-	body, err := renderGuide("SKILL.md", l.guide, s.OmitStandalone)
+	_, desc, _, err := descriptionLines(l.guide)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString(rewriteLinks(body, "SKILL.md", s.Bin))
+	fmt.Fprintf(&b, "# %s skills\n\n", s.Bin)
+	fmt.Fprintf(&b, "Print one with `%s skills %s`. Print a sub-file with `%s skills %s/<FILE>`.\n\n", s.Bin, l.name, s.Bin, l.name)
+	fmt.Fprintf(&b, "## %s (SKILL.md, %.1f KB)\n\n%s\n", l.name, float64(len(l.guide))/1024, desc)
 	if topics := l.index(s.OmitStandalone); len(topics) > 0 {
-		b.WriteString("\n## Topics\n\n")
+		b.WriteString("\nSub-files:\n")
 		for _, t := range topics {
-			fmt.Fprintf(&b, "- `%s` (%.1f KB): %s\n", t.Name, float64(t.Size)/1024, t.Description)
+			fmt.Fprintf(&b, "- `references/%s.md` (%.1f KB): %s\n", t.Name, float64(t.Size)/1024, t.Description)
 		}
 	}
-	fmt.Fprintf(&b, "\n## Command reference\n\nRun `%s skills commands` for the commands. Add a command path for one level.\n", s.Bin)
+	fmt.Fprintf(&b, "\nRun `%s skills commands` for the commands.\n", s.Bin)
 	return b.String(), nil
 }
 
-func (s *Skill) renderTopic(t topicFile) (string, error) {
+func (s *Skill) renderTopic(t topicFile, name string) (string, error) {
 	body, err := renderGuide(t.path, t.raw, s.OmitStandalone)
 	if err != nil {
 		return "", err
 	}
-	return rewriteLinks(body, t.path, s.Bin), nil
+	return rewriteLinks(body, t.path, s.Bin, name), nil
 }
 
 // renderLevel prints the visible children of a group, each with a summary of

@@ -26,13 +26,14 @@ The daemon gives each connection two folders. `TREBI_STATE_DIR` holds durable da
 
 ## Skills
 
-The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skills` command of a connector program. It prints the guide (`SKILL.md`), the topics (`references/*.md`), and a command reference that it makes from the command tree of the program. It uses no CLI library and no YAML library. The contract is rule 12 of "Adapter folder contract" in `../AGENTS.md`.
+The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skills` command of a connector program. It prints the index of the skill and its sub-files (`SKILL.md` and `references/*.md`), one skill or one sub-file, and a command reference that it makes from the command tree of the program. It uses no CLI library and no YAML library. The contract is rule 12 of "Adapter folder contract" in `../AGENTS.md`.
 
 ```go
 s := &skills.Skill{
 	Bin:            "example-cli",
+	Name:           "",             // empty: the name of the guide front matter, else Bin
 	Version:        version,
-	Files:          skill.Files(), // SKILL.md and references/*.md
+	Files:          skill.Files(),  // SKILL.md and references/*.md
 	Root:           skillTree(app), // a converter below
 	Marks:          skills.Marks{"serve": {skills.Hidden}, "listen": {skills.Standalone}, "--token": {skills.Standalone}, "item create": {skills.Core}},
 	OmitStandalone: trebiMode,      // _, ok := sdk.FromEnv()
@@ -40,12 +41,39 @@ s := &skills.Skill{
 err := s.Run(w, args) // args: the words after `skills`
 ```
 
-- `Run` parses its own arguments: `[--raw] [--json] [-h|--help] [<topic> | commands [path...] | export <dir>]`. The CLI command must not parse flags.
-- `Validate` loads the files and checks the layout, the topic names, the topic frontmatter, the `<!-- standalone -->` blocks, the relative links, and the mark keys. It does not check the sizes; `catalogctl` checks them against `MaxGuideSize`, `MaxTopicSize`, and `MaxTopics`.
-- `Topics` lists the topics. `Doc` gives the value of `--json`: `{bin, version, topics, commands}`, with all nodes and their effective marks.
-- `Export(files, dir)` writes the skill folder byte for byte and deletes each other `*.md` in `dir/references/`.
+- `Run` gives the standard forms: `<bin> skills` prints the index, `<bin> skills <name>` prints the guide, `<bin> skills <name>/<FILE>` prints one sub-file (for example `<name>/references/<topic>.md`), and `<bin> skills <topic>` stays as the short alias for `<name>/references/<topic>.md`. `commands [path...]` prints the command reference. `--setup <dir>` writes pointer skills and `--export <dir>` writes the full text. It parses its own arguments: `[--raw] [--json] [-h|--help] [--setup <dir> | --export <dir> | <name> | <name>/<FILE> | <topic> | commands [path...]]`. The CLI command must not parse flags.
+- `SkillName` gives the name of the skill: `Name`, else the `name` of the guide front matter, else `Bin`. A name must match `^[a-z0-9][a-z0-9-]{0,63}$`.
+- `Validate` loads the files and checks the layout, the topic names, the topic frontmatter, the `<!-- standalone -->` blocks, the relative links, and the mark keys. It refuses a topic with a name in `Reserved` (`commands`, `export`, `ls`, `scan`, `undo`) or with the skill name. It does not check the sizes; `catalogctl` checks them against `MaxGuideSize`, `MaxTopicSize`, and `MaxTopics`.
+- `Topics` lists the topics. `Doc` gives the value of `--json`: `{bin, name, version, topics, commands}`, with all nodes and their effective marks.
+- `Export(files, dir, name)` writes `SKILL.md` and `references/*.md` byte for byte into `<dir>/<name>/`, and deletes each other `*.md` in `<dir>/<name>/references/`. It changes nothing outside `<dir>/<name>/`.
+- `Pointer()` gives the pointer bytes of the standard format. `Setup(dir)` writes them to `<dir>/<name>/SKILL.md` through a temporary file and a rename, and removes each `*.md` in `<dir>/<name>/references/`. `<dir>` is a skills folder; the SDK knows nothing of harness paths.
 - `Requested(os.Args)` is true for `<bin> skills`. Use it in `main` to skip a config load.
-- When `skills` prints a file, it changes each relative link to a topic into "run `<bin> skills <topic>`".
+- When `skills` prints a file, it changes each relative link to a topic into "run `<bin> skills <topic>`" and a link to `SKILL.md` into "run `<bin> skills <name>`".
+
+`--setup <dir>` is the main way to install the skill. It writes a small pointer skill with the name, the description of the guide front matter as it is, and a table of the `<bin> skills ...` commands. The pointer has no version, no size, and no date, so an upgrade of the program gives the same bytes unless a sub-file or a description changes. The agent runs the program for the live text. `--export <dir>` writes the full text for an offline copy.
+
+```markdown
+---
+name: example-cli
+description: Use example-cli.
+---
+
+# example-cli
+
+The `example-cli` CLI holds the full skill text for its own version. This file is only a pointer.
+
+Before you use `example-cli`, run the command for the task and follow its output. Do not work from memory.
+
+| Task | Command |
+|---|---|
+| Guide: setup and the main commands | `example-cli skills example-cli` |
+| Plan the work. | `example-cli skills example-cli/references/planning.md` |
+| All commands and flags | `example-cli skills commands` |
+
+- Run `example-cli skills` to list all skills with their sub-files.
+- A link such as `[<FILE>](<FILE>)` in the output means `example-cli skills example-cli/<FILE>`.
+- If the `example-cli` command is not found, ask the user to install it.
+```
 
 `Marks` maps a key to its marks. A key is a path of command names from the root, with one space between names (`"work-item comment create"`). A flag key ends with the long flag (`"--api-key"` for a root flag, `"listen --since"`). A mark on a group applies to each node and flag under it.
 
@@ -333,6 +361,8 @@ Use it in SDK tests and as an example. A connector program does not use it for `
 - `Conn.LogIn(method)` runs the login of `trebi connector conformance`: `auth/begin`, an answer to a first step with fields (`sdktest.Answer`: the default, else the first choice, else `sandbox`), and the wait for `auth/done`.
 
 ## Versions
+
+`sdk/v0.16.0` adds the standard skill forms: the index, `<name>`, `<name>/<FILE>`, `--setup <dir>`, and `--export <dir>`. `Export` takes the skill name and writes `<dir>/<name>/`. See "Skills".
 
 `sdk/v0.15.0` adds `Room.Members`, the people of a room in the form of `Author.ID`, without the account itself. It goes in the field `members`. Leave it empty when the adapter does not know the people. The daemon uses it to know who heard each message.
 

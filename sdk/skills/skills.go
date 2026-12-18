@@ -63,6 +63,7 @@ type Marks map[string][]Mark
 // Skill is the skill of one program.
 type Skill struct {
 	Bin     string
+	Name    string
 	Version string
 	// Files is the skill folder: SKILL.md and references/*.md.
 	Files fs.FS
@@ -82,9 +83,12 @@ const (
 )
 
 // Reserved holds the words that a topic cannot use as its name.
-var Reserved = []string{"commands", "export"}
+var Reserved = []string{"commands", "export", "ls", "scan", "undo"}
 
-var topicName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var (
+	topicName   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	skillNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+)
 
 // Topic is one file in references/. Size is the raw byte count.
 type Topic struct {
@@ -97,6 +101,7 @@ type Topic struct {
 // effective marks; the consumer filters the tree.
 type Doc struct {
 	Bin      string  `json:"bin"`
+	Name     string  `json:"name"`
 	Version  string  `json:"version"`
 	Topics   []Topic `json:"topics"`
 	Commands Node    `json:"commands"`
@@ -130,12 +135,53 @@ func Requested(args []string) bool {
 	return len(args) > 1 && args[1] == "skills"
 }
 
+// SkillName gives the name of the skill: Name, else the name of the guide
+// front matter, else Bin.
+func (s *Skill) SkillName() (string, error) {
+	if s.Name != "" {
+		return checkSkillName(s.Name)
+	}
+	if s.Files == nil {
+		return "", errors.New("the skill has no files")
+	}
+	guide, err := fs.ReadFile(s.Files, "SKILL.md")
+	if err != nil {
+		return "", fmt.Errorf("the skill has no SKILL.md: %w", err)
+	}
+	return s.guideSkillName(guide)
+}
+
+func (s *Skill) guideSkillName(guide []byte) (string, error) {
+	if s.Name != "" {
+		return checkSkillName(s.Name)
+	}
+	meta, err := frontmatter("SKILL.md", guide)
+	if err != nil {
+		return "", err
+	}
+	name := meta["name"]
+	if name == "" {
+		name = s.Bin
+	}
+	return checkSkillName(name)
+}
+
+func checkSkillName(name string) (string, error) {
+	if !skillNameRE.MatchString(name) {
+		return "", fmt.Errorf("the skill name %q must match %s", name, skillNameRE)
+	}
+	return name, nil
+}
+
 // Run runs `<bin> skills` with the arguments after `skills`. The CLI command
 // must not parse flags.
 func (s *Skill) Run(w io.Writer, args []string) error {
 	var raw, asJSON, help bool
+	var setupDir, exportDir string
+	var haveSetup, haveExport bool
 	var pos []string
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "--raw":
 			raw = true
@@ -143,6 +189,22 @@ func (s *Skill) Run(w io.Writer, args []string) error {
 			asJSON = true
 		case "-h", "--help":
 			help = true
+		case "--setup", "--export":
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
+				return fmt.Errorf("%s needs one folder: %s skills %s <dir>", a, s.Bin, a)
+			}
+			i++
+			if a == "--setup" {
+				if haveExport {
+					return errors.New("use --setup or --export, not both")
+				}
+				haveSetup, setupDir = true, args[i]
+			} else {
+				if haveSetup {
+					return errors.New("use --setup or --export, not both")
+				}
+				haveExport, exportDir = true, args[i]
+			}
 		default:
 			if strings.HasPrefix(a, "-") {
 				return fmt.Errorf("unknown flag %s\n\n%s", a, s.usage())
@@ -154,45 +216,62 @@ func (s *Skill) Run(w io.Writer, args []string) error {
 		_, err := io.WriteString(w, s.usage())
 		return err
 	}
+	if raw && asJSON {
+		return errors.New("use --raw or --json, not both")
+	}
+	if haveSetup || haveExport {
+		flag := "--setup"
+		if haveExport {
+			flag = "--export"
+		}
+		if raw {
+			return fmt.Errorf("--raw does not work with %s", flag)
+		}
+		if asJSON {
+			return fmt.Errorf("--json does not work with %s", flag)
+		}
+		if len(pos) > 0 {
+			return fmt.Errorf("%s takes no other word: %s", flag, strings.Join(pos, " "))
+		}
+		l, err := s.load()
+		if err != nil {
+			return err
+		}
+		if haveSetup {
+			return s.setup(l, setupDir)
+		}
+		return Export(s.Files, exportDir, l.name)
+	}
 	verb := ""
 	if len(pos) > 0 {
 		verb = pos[0]
 	}
-	if verb == "commands" || verb == "export" {
-		if raw {
-			return fmt.Errorf("--raw does not work with %s", verb)
-		}
-		if asJSON {
-			return fmt.Errorf("--json does not work with %s", verb)
-		}
+	if verb == "export" {
+		return errors.New("use --export <dir>")
 	}
-	if raw && asJSON {
-		return errors.New("use --raw or --json, not both")
-	}
-	l, err := s.load()
-	if err != nil {
-		return err
-	}
-	switch {
-	case asJSON:
+	if asJSON {
 		if len(pos) > 0 {
+			if pos[0] == "commands" {
+				return errors.New("--json does not work with commands")
+			}
 			return errors.New("--json takes no topic")
+		}
+		l, err := s.load()
+		if err != nil {
+			return err
 		}
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(s.doc(l))
-	case verb == "":
+	}
+	if verb == "commands" {
 		if raw {
-			_, err := w.Write(l.guide)
-			return err
+			return errors.New("--raw does not work with commands")
 		}
-		out, err := s.renderIndex(l)
+		l, err := s.load()
 		if err != nil {
 			return err
 		}
-		_, err = io.WriteString(w, out)
-		return err
-	case verb == "commands":
 		var words []string
 		for _, p := range pos[1:] {
 			words = append(words, strings.Fields(p)...)
@@ -207,24 +286,58 @@ func (s *Skill) Run(w io.Writer, args []string) error {
 		}
 		_, err = io.WriteString(w, out)
 		return err
-	case verb == "export":
-		if len(pos) != 2 || pos[1] == "" {
-			return fmt.Errorf("export needs one folder: %s skills export <dir>", s.Bin)
+	}
+	l, err := s.load()
+	if err != nil {
+		return err
+	}
+	if verb == "" {
+		if raw {
+			_, err := w.Write(l.guide)
+			return err
 		}
-		return Export(s.Files, pos[1])
+		out, err := s.renderIndex(l)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, out)
+		return err
 	}
 	if len(pos) > 1 {
 		return fmt.Errorf("too many arguments: %s", strings.Join(pos[1:], " "))
 	}
-	t, err := l.topic(verb, s.OmitStandalone)
+	if verb == l.name {
+		if raw {
+			_, err := w.Write(l.guide)
+			return err
+		}
+		body, err := renderGuide("SKILL.md", l.guide, s.OmitStandalone)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, rewriteLinks(body, "SKILL.md", s.Bin, l.name))
+		return err
+	}
+	var topicName string
+	if t, ok := subFileTopic(verb, l.name); ok {
+		topicName = t
+	} else if !strings.Contains(verb, "/") {
+		topicName = verb
+	} else {
+		return s.refError(l, verb)
+	}
+	t, found, err := l.findTopic(topicName, s.OmitStandalone)
 	if err != nil {
 		return err
+	}
+	if !found {
+		return s.refError(l, verb)
 	}
 	if raw {
 		_, err := w.Write(t.raw)
 		return err
 	}
-	out, err := s.renderTopic(t)
+	out, err := s.renderTopic(t, l.name)
 	if err != nil {
 		return err
 	}
@@ -232,15 +345,43 @@ func (s *Skill) Run(w io.Writer, args []string) error {
 	return err
 }
 
+func subFileTopic(ref, name string) (string, bool) {
+	prefix := name + "/references/"
+	if !strings.HasPrefix(ref, prefix) || !strings.HasSuffix(ref, ".md") {
+		return "", false
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(ref, prefix), ".md"), true
+}
+
+func (s *Skill) refError(l *loaded, word string) error {
+	refs := []string{l.name}
+	for _, t := range l.topics {
+		if t.standalone && s.OmitStandalone {
+			continue
+		}
+		refs = append(refs, l.name+"/"+t.path)
+	}
+	for _, t := range l.topics {
+		if t.standalone && s.OmitStandalone {
+			continue
+		}
+		refs = append(refs, t.Name)
+	}
+	return fmt.Errorf("unknown ref %q; valid refs: %s", word, strings.Join(refs, ", "))
+}
+
 func (s *Skill) usage() string {
 	b := s.Bin
-	return "Usage: " + b + " skills [--raw] [--json] [<topic> | commands [path...] | export <dir>]\n\n" +
+	return "Usage: " + b + " skills [--raw] [--json] [<name> | <name>/<FILE> | <topic> | commands [path...] | --setup <dir> | --export <dir>]\n\n" +
 		"Print the skill of " + b + ". It needs no login and no config.\n\n" +
-		"  " + b + " skills                   the guide and the list of topics\n" +
-		"  " + b + " skills <topic>           one topic\n" +
-		"  " + b + " skills commands [path]   one level of the command reference\n" +
-		"  " + b + " skills --json            the topics and the full command tree as JSON\n" +
-		"  " + b + " skills export <dir>      write the skill files to a folder\n\n" +
+		"  " + b + " skills                        the index of skills and sub-files\n" +
+		"  " + b + " skills <name>                 the guide\n" +
+		"  " + b + " skills <name>/<FILE>          one sub-file, for example <name>/references/<topic>.md\n" +
+		"  " + b + " skills <topic>                one topic (short form)\n" +
+		"  " + b + " skills commands [path]        one level of the command reference\n" +
+		"  " + b + " skills --json                 the index and the full command tree as JSON\n" +
+		"  " + b + " skills --setup <dir>          write pointer skills to <dir>/<name>/SKILL.md\n" +
+		"  " + b + " skills --export <dir>         write the full skill files to <dir>/<name>/\n\n" +
 		"  --raw   print the file as it is, with the frontmatter\n"
 }
 
@@ -272,13 +413,15 @@ func (s *Skill) Doc() (Doc, error) {
 }
 
 func (s *Skill) doc(l *loaded) Doc {
-	return Doc{Bin: s.Bin, Version: s.Version, Topics: l.index(s.OmitStandalone), Commands: l.root}
+	return Doc{Bin: s.Bin, Name: l.name, Version: s.Version, Topics: l.index(s.OmitStandalone), Commands: l.root}
 }
 
-// Export writes SKILL.md and references/*.md of files to dir byte for byte,
-// and deletes each other *.md in dir/references/. It changes no other file.
-func Export(files fs.FS, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// Export writes SKILL.md and references/*.md of files to <dir>/<name> byte
+// for byte, and deletes each other *.md in <dir>/<name>/references/. It
+// changes no other file.
+func Export(files fs.FS, dir, name string) error {
+	base := filepath.Join(dir, name)
+	if err := os.MkdirAll(base, 0o755); err != nil {
 		return err
 	}
 	keep := map[string]bool{}
@@ -293,7 +436,7 @@ func Export(files fs.FS, dir string) error {
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(dir, filepath.FromSlash(p))
+		dst := filepath.Join(base, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
@@ -306,7 +449,7 @@ func Export(files fs.FS, dir string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, "references"))
+	entries, err := os.ReadDir(filepath.Join(base, "references"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -317,9 +460,149 @@ func Export(files fs.FS, dir string) error {
 		if e.IsDir() || path.Ext(e.Name()) != ".md" || keep["references/"+e.Name()] {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, "references", e.Name())); err != nil {
+		if err := os.Remove(filepath.Join(base, "references", e.Name())); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// SharedLines is the fixed text of a pointer skill: the two paragraphs and
+// the bullets. Pointer replaces <cli> and <name> with the program and skill
+// names.
+const SharedLines = "The `<cli>` CLI holds the full skill text for its own version. This file is only a pointer.\n\n" +
+	"Before you use `<cli>`, run the command for the task and follow its output. Do not work from memory.\n\n" +
+	"- Run `<cli> skills` to list all skills with their sub-files.\n" +
+	"- A link such as `[<FILE>](<FILE>)` in the output means `<cli> skills <name>/<FILE>`.\n" +
+	"- If the `<cli>` command is not found, ask the user to install it.\n"
+
+// Pointer gives the pointer bytes in the standard format. It has no version.
+func (s *Skill) Pointer() ([]byte, error) {
+	l, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	return s.pointer(l)
+}
+
+func (s *Skill) pointer(l *loaded) ([]byte, error) {
+	if s.Name == "" {
+		meta, err := frontmatter("SKILL.md", l.guide)
+		if err != nil {
+			return nil, err
+		}
+		if meta["name"] == "" {
+			return nil, errors.New("SKILL.md: the guide has no name")
+		}
+	}
+	rawDesc, _, ok, err := descriptionLines(l.guide)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || len(rawDesc) == 0 {
+		return nil, errors.New("SKILL.md: the guide has no description")
+	}
+	name := l.name
+	var b strings.Builder
+	b.WriteString("---\nname: ")
+	b.WriteString(name)
+	b.WriteByte('\n')
+	for _, line := range rawDesc {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	b.WriteString("---\n\n# ")
+	b.WriteString(name)
+	b.WriteString("\n\n")
+	shared := strings.ReplaceAll(SharedLines, "<cli>", s.Bin)
+	shared = strings.ReplaceAll(shared, "<name>", name)
+	head, bullets, ok := strings.Cut(shared, "- Run ")
+	if !ok {
+		return nil, errors.New("the pointer template has no bullets")
+	}
+	b.WriteString(head)
+	b.WriteString("| Task | Command |\n|---|---|\n")
+	fmt.Fprintf(&b, "| Guide: setup and the main commands | `%s skills %s` |\n", s.Bin, name)
+	for _, t := range l.topics {
+		if t.standalone && s.OmitStandalone {
+			continue
+		}
+		fmt.Fprintf(&b, "| %s | `%s skills %s/%s` |\n", t.Description, s.Bin, name, t.path)
+	}
+	fmt.Fprintf(&b, "| All commands and flags | `%s skills commands` |\n\n", s.Bin)
+	b.WriteString("- Run ")
+	b.WriteString(bullets)
+	return []byte(b.String()), nil
+}
+
+// Setup writes the pointer skill of s to <dir>/<name>/SKILL.md and removes
+// each *.md in <dir>/<name>/references/. It changes no other file.
+func (s *Skill) Setup(dir string) error {
+	l, err := s.load()
+	if err != nil {
+		return err
+	}
+	return s.setup(l, dir)
+}
+
+func (s *Skill) setup(l *loaded, dir string) error {
+	ptr, err := s.pointer(l)
+	if err != nil {
+		return err
+	}
+	folder := filepath.Join(dir, l.name)
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return fmt.Errorf("%s: %w", folder, err)
+	}
+	dst := filepath.Join(folder, "SKILL.md")
+	if err := writeFileAtomic(dst, ptr); err != nil {
+		return err
+	}
+	refs := filepath.Join(folder, "references")
+	entries, err := os.ReadDir(refs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", refs, err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || path.Ext(e.Name()) != ".md" {
+			continue
+		}
+		p := filepath.Join(refs, e.Name())
+		if err := os.Remove(p); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+func writeFileAtomic(dst string, data []byte) error {
+	dir := filepath.Dir(dst)
+	f, err := os.CreateTemp(dir, ".SKILL.md-*")
+	if err != nil {
+		return fmt.Errorf("%s: %w", dst, err)
+	}
+	tmp := f.Name()
+	fail := func(err error) error {
+		f.Close()
+		os.Remove(tmp)
+		return fmt.Errorf("%s: %w", dst, err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := f.Chmod(0o644); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("%s: %w", dst, err)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("%s: %w", dst, err)
 	}
 	return nil
 }
@@ -331,6 +614,7 @@ func inLayout(p string) bool {
 // loaded is a checked skill folder and the command tree with its marks.
 type loaded struct {
 	guide  []byte
+	name   string
 	topics []topicFile // sorted by name
 	root   Node
 }
@@ -352,24 +636,17 @@ func (l *loaded) index(omitStandalone bool) []Topic {
 	return out
 }
 
-func (l *loaded) topic(name string, omitStandalone bool) (topicFile, error) {
+func (l *loaded) findTopic(name string, omitStandalone bool) (topicFile, bool, error) {
 	for _, t := range l.topics {
 		if t.Name != name {
 			continue
 		}
 		if t.standalone && omitStandalone {
-			return topicFile{}, fmt.Errorf("topic %q is for use outside Trebi. Trebi sets this up", name)
+			return topicFile{}, true, fmt.Errorf("topic %q is for use outside Trebi. Trebi sets this up", name)
 		}
-		return t, nil
+		return t, true, nil
 	}
-	var names []string
-	for _, t := range l.index(omitStandalone) {
-		names = append(names, t.Name)
-	}
-	if len(names) == 0 {
-		return topicFile{}, fmt.Errorf("unknown topic %q: this skill has no topics", name)
-	}
-	return topicFile{}, fmt.Errorf("unknown topic %q; topics: %s", name, strings.Join(names, ", "))
+	return topicFile{}, false, nil
 }
 
 func (s *Skill) load() (*loaded, error) {
@@ -380,7 +657,11 @@ func (s *Skill) load() (*loaded, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the skill has no SKILL.md: %w", err)
 	}
-	l := &loaded{guide: guide}
+	name, err := s.guideSkillName(guide)
+	if err != nil {
+		return nil, err
+	}
+	l := &loaded{guide: guide, name: name}
 	err = fs.WalkDir(s.Files, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -389,7 +670,7 @@ func (s *Skill) load() (*loaded, error) {
 		case p == "." || p == "SKILL.md" || p == "references" && d.IsDir():
 			return nil
 		case inLayout(p) && !d.IsDir():
-			t, err := loadTopic(s.Files, p)
+			t, err := loadTopic(s.Files, p, name)
 			if err != nil {
 				return err
 			}
@@ -425,13 +706,16 @@ func (s *Skill) load() (*loaded, error) {
 	return l, nil
 }
 
-func loadTopic(files fs.FS, p string) (topicFile, error) {
+func loadTopic(files fs.FS, p, skillName string) (topicFile, error) {
 	name := strings.TrimSuffix(path.Base(p), ".md")
 	if !topicName.MatchString(name) {
 		return topicFile{}, fmt.Errorf("%s: the topic name must match %s", p, topicName)
 	}
 	if slices.Contains(Reserved, name) {
 		return topicFile{}, fmt.Errorf("%s: %q is a reserved name", p, name)
+	}
+	if name == skillName {
+		return topicFile{}, fmt.Errorf("%s: %q is the skill name", p, name)
 	}
 	raw, err := fs.ReadFile(files, p)
 	if err != nil {
@@ -454,6 +738,80 @@ func loadTopic(files fs.FS, p string) (topicFile, error) {
 		return topicFile{}, fmt.Errorf("%s: standalone must be true or false, not %q", p, v)
 	}
 	return t, nil
+}
+
+// descriptionLines gives the raw description lines of the guide frontmatter
+// (from its key to the next key) and the description as one line.
+func descriptionLines(guide []byte) (raw []string, text string, ok bool, err error) {
+	lines := splitLines(guide)
+	meta, _, err := splitFrontmatter("SKILL.md", lines)
+	if err != nil {
+		return nil, "", false, err
+	}
+	for i := range meta {
+		line := meta[i]
+		if len(line) == 0 || line[0] == ' ' || line[0] == '\t' {
+			continue
+		}
+		k, v, found := strings.Cut(line, ":")
+		if !found || strings.TrimSpace(k) != "description" {
+			continue
+		}
+		raw = append(raw, line)
+		for j := i + 1; j < len(meta); j++ {
+			l := meta[j]
+			if isKeyLine(l) {
+				break
+			}
+			raw = append(raw, l)
+		}
+		for len(raw) > 0 && strings.TrimSpace(raw[len(raw)-1]) == "" {
+			raw = raw[:len(raw)-1]
+		}
+		v = strings.TrimSpace(v)
+		var parts []string
+		if strings.HasPrefix(v, ">") || strings.HasPrefix(v, "|") {
+			for _, l := range raw[1:] {
+				if t := strings.TrimSpace(l); t != "" {
+					parts = append(parts, t)
+				}
+			}
+		} else {
+			if v != "" {
+				parts = append(parts, unquote(v))
+			}
+			for _, l := range raw[1:] {
+				if t := strings.TrimSpace(l); t != "" {
+					parts = append(parts, t)
+				}
+			}
+		}
+		text = strings.Join(strings.Fields(strings.Join(parts, " ")), " ")
+		if text == "" {
+			return raw, "", false, nil
+		}
+		return raw, text, true, nil
+	}
+	return nil, "", false, nil
+}
+
+func isKeyLine(line string) bool {
+	if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' {
+		return false
+	}
+	k, _, ok := strings.Cut(line, ":")
+	if !ok {
+		return false
+	}
+	k = strings.TrimSpace(k)
+	return k != "" && !strings.ContainsAny(k, " \t")
+}
+
+func unquote(v string) string {
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 // frontmatter reads the "key: value" lines of the frontmatter. A key with more
