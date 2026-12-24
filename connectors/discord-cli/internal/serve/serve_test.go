@@ -142,20 +142,26 @@ func TestEvents(t *testing.T) {
 			"user_id": "318", "channel_id": "100", "message_id": "555", "guild_id": "1",
 			"emoji": map[string]any{"name": "👍"}, "member": map[string]any{"user": map[string]any{"id": "318", "username": "sam"}},
 		}},
+		{"t": "MESSAGE_REACTION_REMOVE", "d": map[string]any{
+			"user_id": "318", "channel_id": "100", "message_id": "555", "guild_id": "1", "emoji": map[string]any{"name": "👍"},
+		}},
+		{"t": "MESSAGE_REACTION_ADD", "d": map[string]any{
+			"user_id": "318", "channel_id": "100", "message_id": "555", "guild_id": "1", "emoji": map[string]any{"name": "👍"},
+		}},
 	}
 	f.routes["GET /channels/100/messages/555"] = func([]byte) (int, any) {
 		return 200, map[string]any{"id": "555", "channel_id": "100", "content": "Ship it?"}
 	}
 	c, res := start(t, f.adapter(t))
-	if res.Account == nil || res.Account.ID != "9" || len(res.Features) != 15 || res.Limits.MaxText != 2000 {
+	if res.Account == nil || res.Account.ID != "9" || len(res.Features) != 16 || res.Limits.MaxText != 2000 {
 		t.Fatalf("initialize: %+v", res)
 	}
 	st, err := c.WaitNote(sdk.MethodStatus)
 	if err != nil || !strings.Contains(string(st.Params), `"connected"`) {
 		t.Fatalf("status %s %v", st.Params, err)
 	}
-	var msg, react sdk.Event
-	for _, ev := range []*sdk.Event{&msg, &react} {
+	var msg, react, gone, again sdk.Event
+	for _, ev := range []*sdk.Event{&msg, &react, &gone, &again} {
 		n, err := c.WaitNote(sdk.MethodEvent)
 		if err != nil {
 			t.Fatal(err)
@@ -169,8 +175,14 @@ func TestEvents(t *testing.T) {
 		msg.ReplyTo != "1290114500000000009" || msg.TS != "2026-09-28T08:15:02.000000Z" || len(msg.Attachments) != 1 {
 		t.Fatalf("message event: %+v", msg)
 	}
-	if react.ID != "555.318.👍" || react.Type != "reaction" || string(react.Data) != `{"emoji":"👍","message_id":"555","message_text":"Ship it?"}` {
+	if !strings.HasPrefix(react.ID, "555.318.👍.") || react.Type != "reaction" || string(react.Data) != `{"emoji":"👍","message_id":"555","message_text":"Ship it?"}` {
 		t.Fatalf("reaction event: %+v %s", react, react.Data)
+	}
+	if gone.Type != sdk.EventReactionRemoved || string(gone.Data) != `{"emoji":"👍","message_id":"555"}` {
+		t.Fatalf("removed reaction event: %+v %s", gone, gone.Data)
+	}
+	if again.Type != "reaction" || again.ID == react.ID || again.ID == gone.ID || react.ID == gone.ID {
+		t.Fatalf("ids must differ: %q %q %q", react.ID, gone.ID, again.ID)
 	}
 }
 
@@ -241,6 +253,7 @@ func TestRequests(t *testing.T) {
 	f.dispatch = []map[string]any{guild()}
 	f.routes["POST /channels/200/messages"] = func([]byte) (int, any) { return 200, map[string]any{"id": "700", "channel_id": "200"} }
 	f.routes["PUT /channels/200/messages/700/reactions/👀/@me"] = func([]byte) (int, any) { return 204, nil }
+	f.routes["DELETE /channels/200/messages/700/reactions/👀/@me"] = func([]byte) (int, any) { return 204, nil }
 	f.routes["POST /channels/100/typing"] = func([]byte) (int, any) { return 204, nil }
 	f.routes["GET /channels/100/messages"] = func([]byte) (int, any) {
 		return 200, []any{
@@ -266,6 +279,9 @@ func TestRequests(t *testing.T) {
 	}
 	if err := c.Call(sdk.MethodMessagesSeen, sdk.SeenParams{Room: "100", MessageID: "700"}, nil); err != nil {
 		t.Fatalf("seen must go to the thread of the message: %v", err)
+	}
+	if err := c.Call(sdk.MethodReactionsRemove, sdk.ReactionParams{Room: "100", MessageID: "700", Emoji: "👀"}, nil); err != nil {
+		t.Fatalf("remove must delete the own reaction: %v", err)
 	}
 	if err := c.Call(sdk.MethodTyping, sdk.TypingParams{Room: "100"}, nil); err != nil {
 		t.Fatal(err)
@@ -453,6 +469,7 @@ func TestSandbox(t *testing.T) {
 		{sdk.MethodMessagesEdit, sdk.EditParams{Room: fakediscord.GeneralID, MessageID: sent.MessageID, Text: "edited"}},
 		{sdk.MethodMessagesSeen, sdk.SeenParams{Room: fakediscord.GeneralID, MessageID: sent.MessageID}},
 		{sdk.MethodReactionsAdd, sdk.ReactionParams{Room: fakediscord.GeneralID, MessageID: sent.MessageID, Emoji: "👍"}},
+		{sdk.MethodReactionsRemove, sdk.ReactionParams{Room: fakediscord.GeneralID, MessageID: sent.MessageID, Emoji: "👀"}},
 		{sdk.MethodTyping, sdk.TypingParams{Room: fakediscord.GeneralID}},
 		{sdk.MethodMessagesSend, sdk.SendParams{Room: fakediscord.GeneralID, Thread: th.Thread.ID, Text: "in thread", Format: "markdown", Key: "k2"}},
 		{sdk.MethodMessagesSend, sdk.SendParams{Room: fakediscord.DMID, Text: "file", Format: "markdown", Key: "k3", Attachments: []sdk.Attachment{{Path: file}}}},
@@ -467,6 +484,9 @@ func TestSandbox(t *testing.T) {
 	}
 	if !strings.Contains(string(page.Events[0].Data), `{"emoji":"👍","count":1,"me":true}`) {
 		t.Errorf("history data %s: want the reaction", page.Events[0].Data)
+	}
+	if strings.Contains(string(page.Events[0].Data), "👀") {
+		t.Errorf("history data %s: want no removed reaction", page.Events[0].Data)
 	}
 	var replay sdk.ReplayResult
 	if err := c.Call(sdk.MethodEventsReplay, sdk.ReplayParams{After: sent.MessageID}, &replay); err != nil || !replay.Complete || len(replay.Events) != 2 {

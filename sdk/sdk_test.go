@@ -224,7 +224,7 @@ func TestFeatureTable(t *testing.T) {
 	t.Parallel()
 	want := []string{
 		FeatureRoomsList, FeatureRoomsOpen, FeatureThreads, FeatureThreadsCreate, FeatureThreadsArchive, FeatureHistory,
-		FeatureReplay, FeatureTyping, FeatureSeen, FeatureReactions, FeatureEdit,
+		FeatureReplay, FeatureTyping, FeatureSeen, FeatureReactions, FeatureReactionsRemove, FeatureEdit,
 		FeatureAttachmentsIn, FeatureAttachmentsOut, FeatureAttachmentsGet, FeatureReplies, FeatureSubscriptions, FeatureWebhooks,
 		FeatureSecretsResolve, FeatureSecretsList, FeatureSecretsSet, FeatureSecretsUpdate, FeatureSecretsDelete,
 	}
@@ -235,7 +235,7 @@ func TestFeatureTable(t *testing.T) {
 		MethodMessagesEdit: FeatureEdit, MethodMessagesHistory: FeatureHistory, MethodEventsReplay: FeatureReplay,
 		MethodRoomsList: FeatureRoomsList, MethodRoomsGet: FeatureRoomsList, MethodRoomsOpen: FeatureRoomsOpen,
 		MethodThreadsList: FeatureThreads, MethodThreadsCreate: FeatureThreadsCreate, MethodTyping: FeatureTyping,
-		MethodMessagesSeen: FeatureSeen, MethodReactionsAdd: FeatureReactions,
+		MethodMessagesSeen: FeatureSeen, MethodReactionsAdd: FeatureReactions, MethodReactionsRemove: FeatureReactionsRemove,
 		MethodThreadsArchive: FeatureThreadsArchive, MethodAttachmentsGet: FeatureAttachmentsGet,
 		MethodSubscriptionsOptions: FeatureSubscriptions, MethodSubscriptionsSync: FeatureSubscriptions,
 		MethodSubscriptionsSubmit: FeatureSubscriptions, MethodWebhookReceive: FeatureWebhooks,
@@ -282,6 +282,7 @@ func fixtureTypes() map[string]func() any {
 		"event.message.bot":             func() any { return &Event{} },
 		"event.message.members":         func() any { return &Event{} },
 		"event.reaction":                func() any { return &Event{} },
+		"event.reaction.removed":        func() any { return &Event{} },
 		"status.connected":              func() any { return &Status{} },
 		"status.auth_required":          func() any { return &Status{} },
 		"status.links":                  func() any { return &Status{} },
@@ -330,6 +331,7 @@ func fixtureTypes() map[string]func() any {
 		"threads.create.result":         func() any { return &ThreadResult{} },
 		"typing.request":                func() any { return &TypingParams{} },
 		"reactions.add.request":         func() any { return &ReactionParams{} },
+		"reactions.remove.request":      func() any { return &ReactionParams{} },
 		"threads.archive.request":       func() any { return &ArchiveThreadParams{} },
 		"attachments.get.request":       func() any { return &AttachmentQuery{} },
 		"attachments.get.result":        func() any { return &AttachmentResult{} },

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "The data of a reaction.removed event.",
+  "required": [
+    "emoji",
+    "message_id"
+  ],
+  "properties": {
+    "emoji": {
+      "type": "string",
+      "description": "The removed emoji."
+    },
+    "message_id": {
+      "type": "string",
+      "description": "The message that lost the reaction."
+    }
+  }
+}

@@ -29,9 +29,10 @@ Add `--json` to get JSON: `{"success": true, "data": ..., "error": null}`. Put a
 The WhatsApp connection is a Trebi channel. Trebi starts `whatsapp-cli serve`, which holds the WhatsApp connection. Trebi gives two event types:
 
 - `message`: a new message in a chat. `data.push_name` is the name of the sender. `data.mentions` lists the people that the message names (read [send](references/send.md) for the reply rules).
-- `reaction`: a reaction on a message, with `data.emoji`, `data.message_id`, and `data.message_text` (when the store has that message). A removed reaction gives no event.
+- `reaction`: a reaction on a message, with `data.emoji`, `data.message_id`, and `data.message_text` (when the store has that message).
+- `reaction.removed`: a person removed a reaction. It has the same data. `data.emoji` is empty, because WhatsApp does not name the removed emoji.
 
-The channel features are `rooms.list`, `rooms.open`, `history`, `replay`, `typing`, `seen`, `reactions`, `attachments.in`, `attachments.out`, `attachments.get`, and `replies`. Trebi uses them for the conversation of the run: chats, earlier messages, missed events, the typing indicator, read receipts, reactions, files in and out, and quoted replies.
+The channel features are `rooms.list`, `rooms.open`, `history`, `replay`, `typing`, `seen`, `reactions`, `reactions.remove`, `attachments.in`, `attachments.out`, `attachments.get`, and `replies`. Trebi uses them for the conversation of the run: chats, earlier messages, missed events, the typing indicator, read receipts, reactions, files in and out, and quoted replies.
 
 - Trebi sets the store. Do not use `--store`: it fails with "--store: Trebi sets this value".
 - The phone shows this linked device with the name of the `WA_DEVICE_NAME` input.

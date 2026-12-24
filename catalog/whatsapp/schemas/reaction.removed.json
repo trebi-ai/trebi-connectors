@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "The data of a reaction.removed event.",
+  "required": [
+    "emoji",
+    "message_id"
+  ],
+  "properties": {
+    "emoji": {
+      "type": "string",
+      "description": "The removed emoji. It is empty when WhatsApp does not name it."
+    },
+    "message_id": {
+      "type": "string",
+      "description": "The message that lost the reaction."
+    },
+    "message_text": {
+      "type": "string",
+      "description": "The text of the message that lost the reaction, when the store has it."
+    }
+  }
+}

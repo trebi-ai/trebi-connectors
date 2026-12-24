@@ -49,6 +49,7 @@ const (
 	MethodThreadsArchive  = "threads/archive"
 	MethodTyping          = "typing"
 	MethodReactionsAdd    = "reactions/add"
+	MethodReactionsRemove = "reactions/remove"
 	MethodAttachmentsGet  = "attachments/get"
 
 	// An adapter never writes a secret value to stdout, stderr, or its state
@@ -146,29 +147,30 @@ const (
 // interfaces of an adapter. The attachment features and replies have no
 // method, so an adapter declares them in its InitializeResult.
 const (
-	FeatureRoomsList      = "rooms.list"
-	FeatureRoomsOpen      = "rooms.open"
-	FeatureThreads        = "threads"
-	FeatureThreadsCreate  = "threads.create"
-	FeatureThreadsArchive = "threads.archive"
-	FeatureHistory        = "history"
-	FeatureReplay         = "replay"
-	FeatureTyping         = "typing"
-	FeatureSeen           = "seen"
-	FeatureReactions      = "reactions"
-	FeatureEdit           = "edit"
-	FeatureAttachmentsIn  = "attachments.in"
-	FeatureAttachmentsOut = "attachments.out"
-	FeatureAttachmentsGet = "attachments.get"
-	FeatureReplies        = "replies"
-	FeatureSubscriptions  = "subscriptions"
-	FeatureWebhooks       = "webhooks"
-	FeatureSecretsResolve = "secrets.resolve"
-	FeatureSecretsList    = "secrets.list"
-	FeatureSecretsSet     = "secrets.set"
-	FeatureSecretsUpdate  = "secrets.update"
-	FeatureSecretsDelete  = "secrets.delete"
-	FeatureLoginHome      = "login.home"
+	FeatureRoomsList       = "rooms.list"
+	FeatureRoomsOpen       = "rooms.open"
+	FeatureThreads         = "threads"
+	FeatureThreadsCreate   = "threads.create"
+	FeatureThreadsArchive  = "threads.archive"
+	FeatureHistory         = "history"
+	FeatureReplay          = "replay"
+	FeatureTyping          = "typing"
+	FeatureSeen            = "seen"
+	FeatureReactions       = "reactions"
+	FeatureReactionsRemove = "reactions.remove"
+	FeatureEdit            = "edit"
+	FeatureAttachmentsIn   = "attachments.in"
+	FeatureAttachmentsOut  = "attachments.out"
+	FeatureAttachmentsGet  = "attachments.get"
+	FeatureReplies         = "replies"
+	FeatureSubscriptions   = "subscriptions"
+	FeatureWebhooks        = "webhooks"
+	FeatureSecretsResolve  = "secrets.resolve"
+	FeatureSecretsList     = "secrets.list"
+	FeatureSecretsSet      = "secrets.set"
+	FeatureSecretsUpdate   = "secrets.update"
+	FeatureSecretsDelete   = "secrets.delete"
+	FeatureLoginHome       = "login.home"
 )
 
 // MaxLine is the largest line on the wire (4 MiB).
@@ -653,7 +655,11 @@ type SeenParams struct {
 	MessageID string `json:"message_id"`
 }
 
-// ReactionParams adds a reaction.
+// EventReactionRemoved tells that a person removed a reaction. Its data is
+// the data of a "reaction" event, and the emoji can be empty.
+const EventReactionRemoved = "reaction.removed"
+
+// ReactionParams adds or removes a reaction.
 type ReactionParams struct {
 	Room      string `json:"room"`
 	MessageID string `json:"message_id"`
@@ -849,6 +855,7 @@ var featureTable = []featureSpec{
 	{FeatureTyping, []string{MethodTyping}, hasIface[Typer]},
 	{FeatureSeen, []string{MethodMessagesSeen}, hasIface[Seer]},
 	{FeatureReactions, []string{MethodReactionsAdd}, hasIface[Reactor]},
+	{FeatureReactionsRemove, []string{MethodReactionsRemove}, hasIface[Unreactor]},
 	{FeatureEdit, []string{MethodMessagesEdit}, hasIface[Editor]},
 	{FeatureAttachmentsIn, nil, always},
 	{FeatureAttachmentsOut, nil, always},

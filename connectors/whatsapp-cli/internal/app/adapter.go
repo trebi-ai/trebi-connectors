@@ -44,10 +44,10 @@ const (
 
 // Protocol declarations. The sandbox uses the same values.
 var (
-	AdapterEvents   = []sdk.EventDecl{{Type: "message"}, {Type: "reaction"}}
+	AdapterEvents   = []sdk.EventDecl{{Type: "message"}, {Type: "reaction"}, {Type: sdk.EventReactionRemoved}}
 	AdapterFeatures = []string{
 		sdk.FeatureRoomsList, sdk.FeatureRoomsOpen, sdk.FeatureHistory, sdk.FeatureReplay,
-		sdk.FeatureTyping, sdk.FeatureSeen, sdk.FeatureReactions,
+		sdk.FeatureTyping, sdk.FeatureSeen, sdk.FeatureReactions, sdk.FeatureReactionsRemove,
 		sdk.FeatureAttachmentsIn, sdk.FeatureAttachmentsOut, sdk.FeatureAttachmentsGet, sdk.FeatureReplies,
 	}
 	AdapterLimits = sdk.Limits{MaxText: 65536, Formats: []string{sdk.FormatText}}
@@ -366,7 +366,7 @@ type messageData struct {
 }
 
 // liveEvent stores a live message and maps it. It skips status updates,
-// newsletters, removed reactions, and messages with no content.
+// newsletters, unreadable reactions, and messages with no content.
 func (d *Adapter) liveEvent(ctx context.Context, v *events.Message) (sdk.Event, bool) {
 	if isSKDMOnly(v) || v.Info.Chat.Server == types.BroadcastServer || v.Info.Chat.Server == types.NewsletterServer {
 		return sdk.Event{}, false
@@ -392,10 +392,14 @@ func (d *Adapter) liveEvent(ctx context.Context, v *events.Message) (sdk.Event, 
 		ev.Raw = raw
 	}
 	if pm.ReactionToID != "" {
-		if pm.ReactionEmoji == "" {
+		switch {
+		case pm.ReactionEmoji != "":
+			ev.Type = "reaction"
+		case pm.ReactionRemoved:
+			ev.Type = sdk.EventReactionRemoved
+		default:
 			return sdk.Event{}, false
 		}
-		ev.Type = "reaction"
 		data := map[string]string{"emoji": pm.ReactionEmoji, "message_id": pm.ReactionToID}
 		if text := d.app.lookupMessageDisplayText(pm.Chat.String(), pm.ReactionToID); text != "" {
 			data["message_text"] = text
@@ -861,6 +865,11 @@ func (d *Adapter) React(ctx context.Context, room, msgID, emoji string) error {
 	}
 	_, err = d.app.wa.SendReaction(ctx, chat, d.author(m), msgID, emoji)
 	return wrapWA(err)
+}
+
+// Unreact removes the own reaction. WhatsApp does this with an empty emoji.
+func (d *Adapter) Unreact(ctx context.Context, room, msgID, _ string) error {
+	return d.React(ctx, room, msgID, "")
 }
 
 // message reads a stored message of room.
