@@ -19,6 +19,7 @@ use (
 	./connectors/plane-cli
 	./connectors/bitwarden-cli
 	./connectors/infisical-cli
+	./tools/catalogctl
 )
 
 // The CLIs build against the SDK in this commit, also before its tag
