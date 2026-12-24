@@ -870,7 +870,7 @@ func TestServeStartedLine(t *testing.T) {
 func TestDeriveFeatures(t *testing.T) {
 	t.Parallel()
 	a := sdktest.NewSandbox(sdktest.SandboxConfig{})
-	if got := sdk.DeriveFeatures(a, nil); len(got) != 12 || got[0] != sdk.FeatureRoomsList {
+	if got := sdk.DeriveFeatures(a, nil); len(got) != 13 || got[0] != sdk.FeatureRoomsList {
 		t.Fatalf("derived %v", got)
 	}
 	got := sdk.DeriveFeatures(struct{ sdk.Adapter }{a}, []string{sdk.FeatureTyping, sdk.FeatureAttachmentsIn, sdk.FeatureReplies, "bogus"})

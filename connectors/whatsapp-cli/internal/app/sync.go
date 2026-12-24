@@ -247,6 +247,7 @@ func (a *App) parseLive(ctx context.Context, v *events.Message) wa.ParsedMessage
 	if pm.ReactionToID != "" && pm.ReactionEmoji == "" && v.Message.GetEncReactionMessage() != nil {
 		if r, err := a.wa.DecryptReaction(ctx, v); err == nil && r != nil {
 			pm.ReactionEmoji = r.GetText()
+			pm.ReactionRemoved = pm.ReactionEmoji == ""
 		}
 	}
 	return pm

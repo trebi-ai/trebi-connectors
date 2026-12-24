@@ -81,23 +81,24 @@ func Start() *Server {
 
 	mux := http.NewServeMux()
 	for pattern, h := range map[string]http.HandlerFunc{
-		"GET /users/@me":                                                   s.me,
-		"GET /users/@me/guilds":                                            s.guilds,
-		"POST /users/@me/channels":                                         s.openDM,
-		"GET /guilds/{guild}/channels":                                     s.guildChannels,
-		"GET /guilds/{guild}/threads/active":                               s.activeThreads,
-		"GET /channels/{channel}":                                          s.channel,
-		"PATCH /channels/{channel}":                                        s.patchChannel,
-		"GET /channels/{channel}/messages/{message}":                       s.getMessage,
-		"GET /attachments/{id}/{name}":                                     s.file,
-		"GET /channels/{channel}/messages":                                 s.history,
-		"POST /channels/{channel}/messages":                                s.post,
-		"PATCH /channels/{channel}/messages/{message}":                     s.edit,
-		"PUT /channels/{channel}/messages/{message}/reactions/{emoji}/@me": s.react,
-		"POST /channels/{channel}/typing":                                  s.typing,
-		"POST /channels/{channel}/threads":                                 s.createThread,
-		"POST /channels/{channel}/messages/{message}/threads":              s.createThread,
-		"GET /channels/{channel}/threads/archived/public":                  s.archived,
+		"GET /users/@me":                                                      s.me,
+		"GET /users/@me/guilds":                                               s.guilds,
+		"POST /users/@me/channels":                                            s.openDM,
+		"GET /guilds/{guild}/channels":                                        s.guildChannels,
+		"GET /guilds/{guild}/threads/active":                                  s.activeThreads,
+		"GET /channels/{channel}":                                             s.channel,
+		"PATCH /channels/{channel}":                                           s.patchChannel,
+		"GET /channels/{channel}/messages/{message}":                          s.getMessage,
+		"GET /attachments/{id}/{name}":                                        s.file,
+		"GET /channels/{channel}/messages":                                    s.history,
+		"POST /channels/{channel}/messages":                                   s.post,
+		"PATCH /channels/{channel}/messages/{message}":                        s.edit,
+		"PUT /channels/{channel}/messages/{message}/reactions/{emoji}/@me":    s.react,
+		"DELETE /channels/{channel}/messages/{message}/reactions/{emoji}/@me": s.unreact,
+		"POST /channels/{channel}/typing":                                     s.typing,
+		"POST /channels/{channel}/threads":                                    s.createThread,
+		"POST /channels/{channel}/messages/{message}/threads":                 s.createThread,
+		"GET /channels/{channel}/threads/archived/public":                     s.archived,
 	} {
 		mux.HandleFunc(pattern, h)
 	}
@@ -447,6 +448,28 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	s.dispatch("MESSAGE_REACTION_ADD", map[string]any{
 		"user_id": bot.ID, "channel_id": channel, "message_id": msg, "guild_id": ch.GuildID,
 		"emoji": emoji, "member": map[string]any{"user": bot},
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// unreact removes the reaction of the bot and sends MESSAGE_REACTION_REMOVE.
+func (s *Server) unreact(w http.ResponseWriter, r *http.Request) {
+	channel, msg := r.PathValue("channel"), r.PathValue("message")
+	name, id, _ := strings.Cut(r.PathValue("emoji"), ":")
+	emoji := client.Emoji{Name: name, ID: id}
+	s.mu.Lock()
+	ch, okc := s.channels[channel]
+	m, okm := s.message(channel, msg)
+	bot := s.users[BotID]
+	if !okc || !okm {
+		s.mu.Unlock()
+		unknown(w, "Unknown Message", codeUnknownMessage)
+		return
+	}
+	m.Reactions = slices.DeleteFunc(m.Reactions, func(r client.Reaction) bool { return r.Me && r.Emoji == emoji })
+	s.mu.Unlock()
+	s.dispatch("MESSAGE_REACTION_REMOVE", map[string]any{
+		"user_id": bot.ID, "channel_id": channel, "message_id": msg, "guild_id": ch.GuildID, "emoji": emoji,
 	})
 	w.WriteHeader(http.StatusNoContent)
 }

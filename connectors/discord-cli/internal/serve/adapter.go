@@ -58,12 +58,12 @@ const maxAttachment = 25 << 20
 
 // Events, Features, and Limits are what the adapter and its sandbox declare.
 var (
-	Events   = []sdk.EventDecl{{Type: "message"}, {Type: "reaction"}}
+	Events   = []sdk.EventDecl{{Type: "message"}, {Type: "reaction"}, {Type: sdk.EventReactionRemoved}}
 	Features = []string{
 		sdk.FeatureRoomsList, sdk.FeatureRoomsOpen, sdk.FeatureThreads, sdk.FeatureThreadsCreate,
 		sdk.FeatureThreadsArchive, sdk.FeatureHistory, sdk.FeatureReplay, sdk.FeatureTyping, sdk.FeatureSeen,
-		sdk.FeatureReactions, sdk.FeatureEdit, sdk.FeatureAttachmentsIn, sdk.FeatureAttachmentsOut,
-		sdk.FeatureAttachmentsGet, sdk.FeatureReplies,
+		sdk.FeatureReactions, sdk.FeatureReactionsRemove, sdk.FeatureEdit, sdk.FeatureAttachmentsIn,
+		sdk.FeatureAttachmentsOut, sdk.FeatureAttachmentsGet, sdk.FeatureReplies,
 	}
 	Limits = sdk.Limits{MaxText: 2000, Formats: []string{sdk.FormatMarkdown}}
 )
@@ -698,12 +698,20 @@ func (a *Adapter) Seen(ctx context.Context, room, messageID string) error {
 
 // React adds a reaction. A custom emoji is "name:id".
 func (a *Adapter) React(ctx context.Context, room, messageID, emoji string) error {
+	return a.wrap(a.rest.DoNoBody(ctx, "PUT", a.ownReaction(room, messageID, emoji)))
+}
+
+// Unreact removes the reaction of the bot.
+func (a *Adapter) Unreact(ctx context.Context, room, messageID, emoji string) error {
+	return a.wrap(a.rest.DoNoBody(ctx, "DELETE", a.ownReaction(room, messageID, emoji)))
+}
+
+func (a *Adapter) ownReaction(room, messageID, emoji string) string {
 	e := emoji
 	if !strings.Contains(e, ":") {
 		e = url.PathEscape(e)
 	}
-	path := "/channels/" + a.channelOf(messageID, room) + "/messages/" + messageID + "/reactions/" + e + "/@me"
-	return a.wrap(a.rest.DoNoBody(ctx, "PUT", path))
+	return "/channels/" + a.channelOf(messageID, room) + "/messages/" + messageID + "/reactions/" + e + "/@me"
 }
 
 func (a *Adapter) guildList(ctx context.Context) ([]client.Guild, error) {

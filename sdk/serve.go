@@ -80,6 +80,10 @@ type (
 	Reactor interface {
 		React(ctx context.Context, room, messageID, emoji string) error
 	}
+	// Unreactor removes the own reaction from a message.
+	Unreactor interface {
+		Unreact(ctx context.Context, room, messageID, emoji string) error
+	}
 	Editor interface {
 		Edit(ctx context.Context, p EditParams) error
 	}
@@ -644,6 +648,10 @@ func (s *session) call(ctx context.Context, m inMsg) (any, error) {
 	case MethodReactionsAdd:
 		return decodeThen(m.Params, ReactionParams{}, func(p ReactionParams) (any, error) {
 			return Empty{}, s.a.(Reactor).React(ctx, p.Room, p.MessageID, p.Emoji)
+		})
+	case MethodReactionsRemove:
+		return decodeThen(m.Params, ReactionParams{}, func(p ReactionParams) (any, error) {
+			return Empty{}, s.a.(Unreactor).Unreact(ctx, p.Room, p.MessageID, p.Emoji)
 		})
 	case MethodSubscriptionsOptions:
 		return decodeThen(m.Params, OptionQuery{Limit: 50}, func(q OptionQuery) (any, error) {

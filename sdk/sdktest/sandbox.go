@@ -115,6 +115,7 @@ var (
 	_ sdk.Typer         = (*Sandbox)(nil)
 	_ sdk.Seer          = (*Sandbox)(nil)
 	_ sdk.Reactor       = (*Sandbox)(nil)
+	_ sdk.Unreactor     = (*Sandbox)(nil)
 	_ sdk.Editor        = (*Sandbox)(nil)
 
 	_ sdk.Subscriber            = (*Sandbox)(nil)
@@ -686,6 +687,11 @@ func (s *Sandbox) React(_ context.Context, room, messageID, emoji string) error 
 	defer s.mu.Unlock()
 	_, err := s.room(room)
 	return err
+}
+
+// Unreact accepts the same input as React.
+func (s *Sandbox) Unreact(ctx context.Context, room, messageID, emoji string) error {
+	return s.React(ctx, room, messageID, emoji)
 }
 
 // Options lists the sandbox targets for any field.

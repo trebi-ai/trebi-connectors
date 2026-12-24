@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -178,7 +179,9 @@ func (a *Adapter) dispatch(ctx context.Context, t string, data json.RawMessage) 
 		}
 		return a.messageEvent(ctx, m, data), true
 	case "MESSAGE_REACTION_ADD":
-		return a.reactionEvent(ctx, data)
+		return a.reactionEvent(ctx, "reaction", data)
+	case "MESSAGE_REACTION_REMOVE":
+		return a.reactionEvent(ctx, sdk.EventReactionRemoved, data)
 	}
 	return sdk.Event{}, false
 }
@@ -264,9 +267,9 @@ func messageText(m client.Message) string {
 	return strings.Join(out, "\n")
 }
 
-// reactionEvent maps MESSAGE_REACTION_ADD. The id is
-// "<message>.<user>.<emoji>", so the same reaction has the same id.
-func (a *Adapter) reactionEvent(ctx context.Context, data json.RawMessage) (sdk.Event, bool) {
+// reactionEvent maps an added or a removed reaction. The id ends with the time
+// of receipt, so a reaction after a removal is a new event.
+func (a *Adapter) reactionEvent(ctx context.Context, typ string, data json.RawMessage) (sdk.Event, bool) {
 	var r struct {
 		UserID    string                      `json:"user_id"`
 		ChannelID string                      `json:"channel_id"`
@@ -289,7 +292,7 @@ func (a *Adapter) reactionEvent(ctx context.Context, data json.RawMessage) (sdk.
 		sender.Name = displayName(r.Member.User)
 	}
 	d := map[string]string{"emoji": emoji, "message_id": r.MessageID}
-	if !sender.Self {
+	if !sender.Self && typ == "reaction" {
 		var m client.Message
 		if err := a.rest.DoJSON(ctx, "GET", "/channels/"+r.ChannelID+"/messages/"+r.MessageID, nil, &m); err != nil {
 			slog.Debug("read reacted message", "message", r.MessageID, "err", err)
@@ -298,8 +301,9 @@ func (a *Adapter) reactionEvent(ctx context.Context, data json.RawMessage) (sdk.
 		}
 	}
 	body, _ := json.Marshal(d) //nolint:errcheck // strings always encode
+	now := time.Now()
 	return sdk.Event{
-		ID: r.MessageID + "." + r.UserID + "." + emoji, Type: "reaction", TS: sdk.FormatTime(time.Now()),
+		ID: fmt.Sprintf("%s.%s.%s.%d", r.MessageID, r.UserID, emoji, now.UnixNano()), Type: typ, TS: sdk.FormatTime(now),
 		Room: &room, Thread: thread, Sender: sender, Data: body, Raw: data,
 	}, true
 }

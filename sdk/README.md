@@ -218,6 +218,7 @@ Add the optional interfaces for the features you have:
 | `Typer` | `typing` | `typing` |
 | `Seer` | `seen` | `messages/seen` |
 | `Reactor` | `reactions` | `reactions/add` |
+| `Unreactor` | `reactions.remove` | `reactions/remove` |
 | `Editor` | `edit` | `messages/edit` |
 | `AttachmentGetter` | `attachments.get` | `attachments/get` |
 | `StatusReporter` | | `auth/status` and the first `status` |
