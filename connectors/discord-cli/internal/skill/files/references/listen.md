@@ -5,7 +5,7 @@ standalone: true
 
 # Listen to gateway events
 
-In Trebi, do not use `listen`. The connection sends the `message` and `reaction` events.
+In Trebi, do not use `listen`. The connection sends the `message`, `reaction`, and `reaction.removed` events.
 
 `listen` opens a WebSocket to the Discord gateway. It writes one JSON line on stdout for each event, until you stop it.
 

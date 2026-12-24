@@ -100,7 +100,7 @@ func live(id string, chat, sender types.JID, ts time.Time, msg *waE2E.Message) *
 func TestAdapterEvents(t *testing.T) {
 	f := fakewa.New()
 	c, res := startAdapter(t, f)
-	if res.Account == nil || res.Account.ID != "5511000000000@s.whatsapp.net" || len(res.Features) != 11 {
+	if res.Account == nil || res.Account.ID != "5511000000000@s.whatsapp.net" || len(res.Features) != 12 {
 		t.Fatalf("initialize: %+v", res)
 	}
 	waitStatus(t, c, sdk.StateConnected)
@@ -113,6 +113,13 @@ func TestAdapterEvents(t *testing.T) {
 	f.Emit(live("M1", peer, peer, ts, &waE2E.Message{Conversation: proto.String("Any news?")}))
 	f.Emit(live("M2", peer, peer, ts.Add(time.Second), &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
 		Key: &waCommon.MessageKey{ID: proto.String("M1")}, Text: proto.String("👍"),
+	}}))
+	// An encrypted reaction that does not decrypt gives no event.
+	f.Emit(live("M2b", peer, peer, ts.Add(time.Second), &waE2E.Message{EncReactionMessage: &waE2E.EncReactionMessage{
+		TargetMessageKey: &waCommon.MessageKey{ID: proto.String("M1")},
+	}}))
+	f.Emit(live("M2c", peer, peer, ts.Add(time.Second), &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+		Key: &waCommon.MessageKey{ID: proto.String("M1")}, Text: proto.String(""),
 	}}))
 	f.Emit(live("M3", group, peer, ts.Add(2*time.Second), &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
 		Caption: proto.String("look"), Mimetype: proto.String("image/png"), DirectPath: proto.String("/d"),
@@ -138,6 +145,9 @@ func TestAdapterEvents(t *testing.T) {
 	if react.Type != "reaction" || !strings.Contains(string(react.Data), `"message_id":"M1"`) ||
 		!strings.Contains(string(react.Data), `"message_text":"Any news?"`) {
 		t.Fatalf("reaction: %+v %s", react, react.Data)
+	}
+	if gone := waitEvent(t, c); gone.ID != "M2c" || gone.Type != sdk.EventReactionRemoved || !strings.Contains(string(gone.Data), `"message_id":"M1"`) {
+		t.Fatalf("removed reaction: %+v %s", gone, gone.Data)
 	}
 	img := waitEvent(t, c)
 	if img.Room.Kind != "group" || img.Text != "look" || len(img.Attachments) != 1 || img.Attachments[0].Path == "" || img.Attachments[0].Mime != "image/png" {
@@ -191,7 +201,10 @@ func TestAdapterRequests(t *testing.T) {
 	if err := c.Call(sdk.MethodReactionsAdd, sdk.ReactionParams{Room: peer.String(), MessageID: "H3", Emoji: "👍"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if typing, reads, reactions := f.Typing(), f.Reads(), f.Reactions(); len(typing) != 1 || reads[0] != peer.String()+"|"+peer.String()+"|H3" || reactions[0] != peer.String()+"|"+peer.String()+"|H3|👍" {
+	if err := c.Call(sdk.MethodReactionsRemove, sdk.ReactionParams{Room: peer.String(), MessageID: "H3", Emoji: "👍"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if typing, reads, reactions := f.Typing(), f.Reads(), f.Reactions(); len(typing) != 1 || reads[0] != peer.String()+"|"+peer.String()+"|H3" || reactions[0] != peer.String()+"|"+peer.String()+"|H3|👍" || reactions[1] != peer.String()+"|"+peer.String()+"|H3|" {
 		t.Fatalf("typing %v reads %v reactions %v", typing, reads, reactions)
 	}
 

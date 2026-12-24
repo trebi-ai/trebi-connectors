@@ -2,7 +2,7 @@ schema: trebi-connector/1
 name: discord
 title: Discord
 description: "Talk with people in Discord servers and direct messages through your bot."
-version: 0.7.2
+version: 0.8.0
 publisher: trebi
 source: github.com/trebi-ai/trebi-connectors
 license: MIT
@@ -33,8 +33,9 @@ events:
   types:
     - {type: message, description: A new message in a room, schema: schemas/message.json}
     - {type: reaction, description: A reaction on a message, schema: schemas/reaction.json}
+    - {type: reaction.removed, description: A person removed a reaction from a message, schema: schemas/reaction.removed.json}
 channel:
-  features: [rooms.list, rooms.open, threads, threads.create, threads.archive, history, replay, typing, seen, reactions, edit, attachments.in, attachments.out, attachments.get, replies]
+  features: [rooms.list, rooms.open, threads, threads.create, threads.archive, history, replay, typing, seen, reactions, reactions.remove, edit, attachments.in, attachments.out, attachments.get, replies]
   limits: {max_text: 2000, formats: [markdown]}
   speaks_as: bot
   words: {room: channel, parent: server}

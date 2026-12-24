@@ -124,9 +124,9 @@ To read live gateway events outside Trebi, read [listen](references/listen.md).
 
 Trebi starts `discord-cli serve`, which speaks the `trebi-connector/1` protocol on stdin and stdout, and gives the token in `DISCORD_TOKEN`. Do not run it yourself. `discord-cli serve --sandbox` runs the same adapter over a fake Discord, for tests. The bot needs the Message Content intent.
 
-- Events: `message` (a new message) and `reaction` (a reaction on a message). The room of a message in a thread is the parent channel, and the thread is the thread id.
+- Events: `message` (a new message), `reaction` (a reaction on a message), and `reaction.removed` (a removed reaction). The room of a message in a thread is the parent channel, and the thread is the thread id.
 - Rooms: `rooms.list` lists the text channels of each server and the known DMs. `rooms.open` opens the DM with a user id.
 - Threads: `threads` lists the active threads of a channel, then its archived public threads. `threads.create` and `threads.archive` make and close a thread.
 - Messages: `history` reads earlier messages, and `replay` sends the messages that came during a stop (not the reactions). `edit` changes a sent message. With `replies`, an event of a reply has the id of the quoted message, and a send can reply to a message.
-- `typing` shows the typing indicator. `seen` adds the 👀 reaction, because a bot has no read receipts. `reactions` adds a reaction.
+- `typing` shows the typing indicator. `seen` adds the 👀 reaction, because a bot has no read receipts. `reactions` adds a reaction, and `reactions.remove` removes the reaction of the bot.
 - Files: `attachments.in` (files on received messages), `attachments.out` (files on sent messages), and `attachments.get` (download a file of a message).

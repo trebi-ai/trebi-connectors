@@ -35,7 +35,10 @@ type ParsedMessage struct {
 	ReplyToDisplay string
 	ReactionToID   string
 	ReactionEmoji  string
-	MentionedJIDs  []string
+	// ReactionRemoved is true for a readable reaction with no emoji. A reaction
+	// that did not decrypt has no emoji too.
+	ReactionRemoved bool
+	MentionedJIDs   []string
 	// Mentions stays nil until the app resolves MentionedJIDs.
 	Mentions []Mention
 }
@@ -105,6 +108,7 @@ func extractWAProto(m *waE2E.Message, pm *ParsedMessage) {
 
 	if reaction := m.GetReactionMessage(); reaction != nil {
 		pm.ReactionEmoji = reaction.GetText()
+		pm.ReactionRemoved = pm.ReactionEmoji == ""
 		if key := reaction.GetKey(); key != nil {
 			pm.ReactionToID = key.GetID()
 		}
