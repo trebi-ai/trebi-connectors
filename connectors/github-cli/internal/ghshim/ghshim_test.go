@@ -41,7 +41,12 @@ func trebi(t *testing.T, token string) (string, []string) {
 	state := t.TempDir()
 	t.Setenv(sdk.EnvStateDir, state)
 	t.Setenv(config.EnvToken, token)
-	t.Setenv("PATH", t.TempDir()) // no gh login of the user
+	// A logged-out gh, found before the gh of the user in the install folders.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // a test program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	return state, []string{sdk.EnvStateDir + "=" + state, config.EnvToken + "=" + token, "GH_TOKEN=personal", "GH_HOST=example.com", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=octo", "HOME=/home/octo"}
 }
 
