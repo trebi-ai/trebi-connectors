@@ -8,6 +8,7 @@ import (
 	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/config"
 	"github.com/trebi-ai/trebi-connectors/connectors/plane-cli/internal/skill"
 	"github.com/trebi-ai/trebi-connectors/sdk/skills"
+	"github.com/trebi-ai/trebi-connectors/sdk/skills/cliv3"
 )
 
 var skillsMarks = skills.Marks{
@@ -42,7 +43,7 @@ func NewSkill(root *cli.Command) *skills.Skill {
 		Bin:            "plane-cli",
 		Version:        root.Version,
 		Files:          skill.Files(),
-		Root:           skillsTree(root),
+		Root:           cliv3.Tree(root),
 		Marks:          skillsMarks,
 		OmitStandalone: config.Trebi() || config.Managed(),
 	}
@@ -61,44 +62,4 @@ func SkillsCommand() *cli.Command {
 			return NewSkill(c.Root()).Run(c.Root().Writer, c.Args().Slice())
 		},
 	}
-}
-
-// skillsTree is the urfave/cli v3 converter of sdk/README.md.
-func skillsTree(c *cli.Command) skills.Command {
-	return skills.Command{
-		Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
-		Flags: skillsFlags(c.Flags), Commands: skillsCommands(c.Commands),
-	}
-}
-
-func skillsCommands(cmds []*cli.Command) []skills.Command {
-	var out []skills.Command
-	for _, c := range cmds {
-		if c.Name != "help" && c.Name != "completion" {
-			out = append(out, skillsTree(c))
-		}
-	}
-	return out
-}
-
-func skillsFlags(flags []cli.Flag) []skills.Flag {
-	var out []skills.Flag
-	for _, f := range flags {
-		names := f.Names()
-		if names[0] == "help" || names[0] == "version" {
-			continue
-		}
-		if v, ok := f.(cli.VisibleFlag); ok && !v.IsVisible() {
-			continue
-		}
-		sf := skills.Flag{Name: names[0], Aliases: names[1:]}
-		if d, ok := f.(cli.DocGenerationFlag); ok {
-			sf.Usage, sf.TakesValue = d.GetUsage(), d.TakesValue()
-		}
-		if r, ok := f.(cli.RequiredFlag); ok {
-			sf.Required = r.IsRequired()
-		}
-		out = append(out, sf)
-	}
-	return out
 }

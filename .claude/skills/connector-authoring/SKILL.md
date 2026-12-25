@@ -195,7 +195,7 @@ func Files() fs.FS {
 
 ### The command
 
-- Copy the converter for your CLI library from `sdk/README.md` into the program. Do not write the tree by hand.
+- Use `cliv2.Tree` or `cliv3.Tree` for urfave/cli. For cobra, copy the converter from `sdk/README.md`. Do not write the tree by hand.
 - Turn off flag parsing on the `skills` command: `SkipFlagParsing: true` in urfave/cli, `DisableFlagParsing: true` in cobra. `Skill.Run` parses its own arguments, also `--help`.
 - Set `OmitStandalone` in Trebi mode (`_, ok := sdk.FromEnv()`) and in each other managed mode of the program.
 - Mark `serve` and `skills` `hidden`. Mark `standalone` each command and flag that Trebi mode refuses or does not need (`listen`, `auth set`, `--token`). Mark `core` the 5 to 15 leaves that the guide shows with an example.
@@ -212,7 +212,7 @@ var skillMarks = skills.Marks{
 
 func newSkill(root *cli.Command) *skills.Skill {
 	_, trebi := sdk.FromEnv()
-	return &skills.Skill{Bin: "example-cli", Version: version, Files: skill.Files(), Root: skillTree(root), Marks: skillMarks, OmitStandalone: trebi}
+	return &skills.Skill{Bin: "example-cli", Version: version, Files: skill.Files(), Root: cliv3.Tree(root), Marks: skillMarks, OmitStandalone: trebi}
 }
 
 func SkillsCommand() *cli.Command {
@@ -255,7 +255,7 @@ The root `go.work` builds each program against the SDK in the same commit. When 
 
 ## 10. Version bump
 
-Bump `version` in `catalog/<name>/trebi-connector.yaml` in the same PR as each change to the entry, its skill, or its program. A published version is immutable. On `main`, the catalog workflow builds and publishes the program of each new version.
+Bump `version` in `catalog/<name>/trebi-connector.yaml` in the same PR as each change to the entry, its skill, or its program. A refactor of a program that changes no behavior needs no bump. It ships with the next version. A published version is immutable. On `main`, the catalog workflow builds and publishes the program of each new version.
 
 ## Checklist before a PR
 
