@@ -221,11 +221,6 @@ func NewGHLogin() *GHLogin {
 	return g
 }
 
-// NewGHLoginIn searches only path, and skips the folder skip (tests).
-func NewGHLoginIn(path, skip string) *GHLogin {
-	return &GHLogin{path: path, skip: skip, wait: ghTimeout}
-}
-
 // Bin returns the gh program of the user, or "".
 func (g *GHLogin) Bin() string {
 	dirs := append(filepath.SplitList(g.path), g.dirs...)

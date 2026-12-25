@@ -54,8 +54,12 @@ func TestGlkvmParity(t *testing.T) {
 		{frame(), 3000},
 		{frame(), 3600},
 	}
-	for _, s := range steps {
-		if err := w.Frame(s.img, t0.Add(time.Duration(s.ms)*time.Millisecond)); err != nil {
+	if err := w.Ready(steps[0].img.Rect.Size(), nil, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		s := &screen{step.img}
+		if err := w.Check(s.snap, []image.Rectangle{s.img.Rect}, t0.Add(time.Duration(step.ms)*time.Millisecond)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -71,7 +75,11 @@ func TestGlkvmParity(t *testing.T) {
 // screen is a screen that the test paints and the engine reads.
 type screen struct{ img *image.RGBA }
 
-func (s *screen) snap(r image.Rectangle) *image.RGBA { return crop(s.img, r) }
+func (s *screen) snap(r image.Rectangle) *image.RGBA {
+	out := image.NewRGBA(image.Rectangle{Max: r.Size()})
+	draw.Draw(out, out.Rect, s.img, r.Min, draw.Src)
+	return out
+}
 
 func (s *screen) paint(r image.Rectangle, c color.RGBA) image.Rectangle {
 	draw.Draw(s.img, r, image.NewUniform(c), image.Point{}, draw.Src)

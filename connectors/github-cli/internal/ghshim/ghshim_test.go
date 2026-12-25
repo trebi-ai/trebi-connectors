@@ -20,6 +20,8 @@ type call struct {
 	env  []string
 }
 
+// newShim builds a shim that records each exec. The token still comes from
+// the process env.
 func newShim(t *testing.T, env []string) (*Shim, *[]call, *bytes.Buffer) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), BinName)
@@ -28,10 +30,12 @@ func newShim(t *testing.T, env []string) (*Shim, *[]call, *bytes.Buffer) {
 	}
 	var calls []call
 	var stderr bytes.Buffer
-	s := NewWith(bin, env, &stderr, func(bin string, argv, env []string) error {
+	s := New()
+	s.bin, s.env, s.stderr = bin, env, &stderr
+	s.exec = func(bin string, argv, env []string) error {
 		calls = append(calls, call{bin, argv, env})
 		return nil
-	})
+	}
 	return s, &calls, &stderr
 }
 

@@ -209,16 +209,6 @@ func (e *Engine) Ready(size image.Point, snap func(image.Rectangle) *image.RGBA,
 	return e.emit(ev)
 }
 
-// Frame checks a full frame, as glkvm-cli does with each frame.
-func (e *Engine) Frame(img *image.RGBA, now time.Time) error {
-	if e.view.Empty() {
-		if err := e.Ready(img.Bounds().Size(), nil, now); err != nil {
-			return err
-		}
-	}
-	return e.Check(func(r image.Rectangle) *image.RGBA { return crop(img, r) }, []image.Rectangle{img.Bounds()}, now)
-}
-
 // Check reads the areas that dirty touches and ends the changes that
 // settled.
 func (e *Engine) Check(snap func(image.Rectangle) *image.RGBA, dirty []image.Rectangle, now time.Time) error {
@@ -330,14 +320,6 @@ func (e *Engine) toRef(r image.Rectangle) Rect {
 	x0, y0 := r.Min.X*e.ref.X/e.view.Dx(), r.Min.Y*e.ref.Y/e.view.Dy()
 	x1, y1 := (r.Max.X*e.ref.X+e.view.Dx()-1)/e.view.Dx(), (r.Max.Y*e.ref.Y+e.view.Dy()-1)/e.view.Dy()
 	return rectOf(image.Rect(x0, y0, x1, y1))
-}
-
-func crop(img *image.RGBA, r image.Rectangle) *image.RGBA {
-	out := image.NewRGBA(image.Rectangle{Max: r.Size()})
-	for y := 0; y < r.Dy(); y++ {
-		copy(out.Pix[y*out.Stride:], img.Pix[img.PixOffset(r.Min.X, r.Min.Y+y):][:4*r.Dx()])
-	}
-	return out
 }
 
 func savePNG(path string, img image.Image) error {

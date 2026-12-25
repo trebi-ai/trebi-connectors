@@ -58,14 +58,6 @@ func New() *Shim {
 	}
 }
 
-// NewWith builds a shim with a given gh-bin, env, and exec (tests). The
-// token still comes from the process env.
-func NewWith(bin string, env []string, stderr io.Writer, exec func(bin string, argv, env []string) error) *Shim {
-	s := New()
-	s.bin, s.env, s.stderr, s.exec = bin, env, stderr, exec
-	return s
-}
-
 // Run runs gh-bin with args and returns the exit code. A good exec does
 // not return.
 func (s *Shim) Run(ctx context.Context, args []string) int {

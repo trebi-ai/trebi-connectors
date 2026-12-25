@@ -135,11 +135,16 @@ func TestLegacyLoginIsDevice(t *testing.T) {
 	}
 }
 
+// ghLoginIn searches only path, and skips the folder skip.
+func ghLoginIn(path, skip string) *GHLogin {
+	return &GHLogin{path: path, skip: skip, wait: ghTimeout}
+}
+
 func TestGHLoginSkipsProgramFolder(t *testing.T) {
 	ctx := context.Background()
 	own := fakeGH(t, "shim")
 	user := fakeGH(t, "user")
-	g := NewGHLoginIn(own+string(os.PathListSeparator)+user, own)
+	g := ghLoginIn(own+string(os.PathListSeparator)+user, own)
 	if tok, err := g.Token(ctx); err != nil || tok != "user" {
 		t.Fatalf("token: %q %v", tok, err)
 	}
@@ -147,10 +152,10 @@ func TestGHLoginSkipsProgramFolder(t *testing.T) {
 	if err := os.Symlink(filepath.Join(own, "gh"), filepath.Join(links, "gh")); err != nil {
 		t.Fatal(err)
 	}
-	if tok, err := NewGHLoginIn(links+string(os.PathListSeparator)+user, own).Token(ctx); err != nil || tok != "user" {
+	if tok, err := ghLoginIn(links+string(os.PathListSeparator)+user, own).Token(ctx); err != nil || tok != "user" {
 		t.Fatalf("a link to the program gh must not count: %q %v", tok, err)
 	}
-	if _, err := NewGHLoginIn(own, own).Token(ctx); !errors.Is(err, ErrGHLoggedOut) {
+	if _, err := ghLoginIn(own, own).Token(ctx); !errors.Is(err, ErrGHLoggedOut) {
 		t.Fatalf("only the program folder: %v", err)
 	}
 	t.Setenv(EnvGHToken, "env")
@@ -164,7 +169,7 @@ func TestGHLoginSlow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o755); err != nil { //nolint:gosec // a test script must run
 		t.Fatal(err)
 	}
-	g := NewGHLoginIn(dir, "")
+	g := ghLoginIn(dir, "")
 	g.wait = 100 * time.Millisecond
 	if _, err := g.Token(context.Background()); !errors.Is(err, ErrGHSlow) {
 		t.Fatalf("a slow gh is not a logout: %v", err)
