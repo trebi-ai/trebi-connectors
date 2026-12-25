@@ -99,7 +99,8 @@ type Output struct {
 	Icons     map[string][]byte // "icons/<name>.svg"
 }
 
-// Build adds the current version of each entry to the previous index. A
+// Build adds the current version of each entry to the previous index. An
+// entry of the previous index that is not in entries leaves the index. A
 // version that the previous index has must have the same content, or Build
 // fails. A new version with install.catalog needs an archive in b.Bin for
 // each of its platforms.
@@ -108,6 +109,10 @@ func (b *Builder) Build(ctx context.Context, entries []*Entry) (*Output, error) 
 	byName := map[string]IndexEntry{}
 	if b.Previous != nil {
 		for _, ie := range b.Previous.Entries {
+			if !slices.ContainsFunc(entries, func(e *Entry) bool { return e.Manifest.Name == ie.Name }) {
+				fmt.Fprintf(b.Log, "remove %s\n", ie.Name)
+				continue
+			}
 			byName[ie.Name] = ie
 		}
 	}

@@ -344,14 +344,24 @@ func TestBuild(t *testing.T) {
 		t.Fatalf("local entry runs %q login %q", ie.Runs, ie.Login)
 	}
 
-	// The same version again keeps its record and uploads nothing.
-	b2 := &Builder{BaseURL: BaseURL, Previous: &idx, Now: now.Add(time.Hour), Log: io.Discard}
+	// The same version again keeps its record and uploads nothing. An entry
+	// with no folder leaves the index, and the other entry keeps its versions.
+	published := Index{Entries: slices.Clone(idx.Entries)}
+	published.Entries[0].Versions = append([]IndexVersion{{Version: "0.9.0"}}, ie.Versions...)
+	b2 := &Builder{BaseURL: BaseURL, Previous: &published, Now: now.Add(time.Hour), Log: io.Discard}
 	o2, err := b2.Build(context.Background(), []*Entry{demo})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(o2.Snapshots) != 0 || !strings.Contains(string(o2.Index), "2026-09-28T12:00:00Z") {
 		t.Fatalf("rebuild: %d snapshots\n%s", len(o2.Snapshots), o2.Index)
+	}
+	idx2, err := ReadIndex(o2.Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(idx2.Entries) != 1 || idx2.Entries[0].Name != "demo" || !idx2.Has("demo", "0.9.0") || !idx2.Has("demo", "1.0.0") {
+		t.Fatalf("index with no prog folder: %s", o2.Index)
 	}
 
 	// Other gzip bytes of the same tar are the same content.

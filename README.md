@@ -50,6 +50,7 @@ A link with a branch follows the branch: Trebi checks for a new commit once a da
 - The layout in the bucket is `v1/index.json`, `v1/index.json.sig`, `v1/snapshots/<name>/<version>.tar.gz`, `v1/bin/<name>/<version>/<bin>_<os>_<arch>.tar.gz`, and `v1/icons/<name>.svg`.
 - The template files are `v1/templates/index.json`, `v1/templates/index.json.sig`, and `v1/templates/snapshots/<name>/<version>.tar.gz`. The index has `format: "trebi-template-index/1"`. The same key signs it. A snapshot is a `trebi-template/1` bundle. `publish.sh` never writes a template snapshot key again, and `v1/index.json` does not change.
 - Each index entry has `runs`. The value is `online` for an entry with an `actions.mcp.url` and no install and no events, for example `granola`. Other entries have `local`. `login` is the label of the first login method, so the UI can show "Log in with Granola" before the install.
+- The index lists the entries that have a folder in `catalog/`. An entry with no folder leaves the index. Its snapshots stay in the bucket.
 - A snapshot is a deterministic tar.gz of the entry folder. `publish.sh` never writes a snapshot key again. If the key exists with other bytes, the run fails.
 - The signature is ed25519 over the bytes of `index.json`, in base64. The daemon embeds the public key.
 

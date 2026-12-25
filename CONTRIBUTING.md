@@ -14,7 +14,7 @@ Trebi reviews every entry before it goes into the catalog. You open a pull reque
 
 | Path | What you write | Example |
 |---|---|---|
-| A. Actions only | A manifest and a skill. The CLI or MCP server comes from another place. | `catalog/apollo`, `catalog/google` |
+| A. Actions only | A manifest and a skill. The CLI or MCP server comes from another place. | `catalog/granola`, `catalog/postgres` |
 | B. Actions and events | Path A, plus a program that sends events to Trebi. | `catalog/github`, `catalog/linear`, `catalog/notion`, `catalog/microsoft-todo` |
 | C. Channel | Path B, plus the channel features: rooms, history, replies. | `catalog/discord`, `catalog/whatsapp` |
 
@@ -30,6 +30,8 @@ Start with path A. Most connectors need only actions. Add events when a user mus
 6. Open the pull request against `main`. Fill in the template: what the connector does, how you tested it, and which account type you used. "Testing" tells how to test against the real system.
 
 A change to an entry that exists must bump `version` in the same pull request. A published version is immutable.
+
+To remove an entry, delete its folder. The next publish takes it out of the index. An installed connection continues to work, but it gets no update and a new machine cannot install it again. A later entry with the same name must start above the last published version.
 
 A community pull request normally changes only `catalog/`. A maintainer owns `sdk/`, `connectors/`, `schema/`, `tools/`, `scripts/`, and `.github/` (see `.github/CODEOWNERS`). If your connector needs a program in `connectors/`, open an issue first. Describe the program, and a maintainer tells you how to continue.
 
