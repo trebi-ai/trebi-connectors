@@ -31,12 +31,12 @@ The package `github.com/trebi-ai/trebi-connectors/sdk/skills` is the `<bin> skil
 ```go
 s := &skills.Skill{
 	Bin:            "example-cli",
-	Name:           "",             // empty: the name of the guide front matter, else Bin
+	Name:           "",              // empty: the name of the guide front matter, else Bin
 	Version:        version,
-	Files:          skill.Files(),  // SKILL.md and references/*.md
-	Root:           skillTree(app), // a converter below
+	Files:          skill.Files(),   // SKILL.md and references/*.md
+	Root:           cliv2.Tree(app), // a converter below
 	Marks:          skills.Marks{"serve": {skills.Hidden}, "listen": {skills.Standalone}, "--token": {skills.Standalone}, "item create": {skills.Core}},
-	OmitStandalone: trebiMode,      // _, ok := sdk.FromEnv()
+	OmitStandalone: trebiMode,       // _, ok := sdk.FromEnv()
 }
 err := s.Run(w, args) // args: the words after `skills`
 ```
@@ -87,77 +87,13 @@ Before you use `example-cli`, run the command for the task and follow its output
 
 ### Convert the command tree
 
-Copy the converter for your CLI library into the program. Each converter skips the `help` and `completion` commands, the `help` and `version` flags, and the hidden flags. `TestSkills` in the program and the catalog checks find a bad converter.
+A converter skips the `help` and `completion` commands, the `help` and `version` flags, and the hidden flags. `TestSkills` in the program and the catalog checks find a bad converter.
 
-urfave/cli v2:
+- urfave/cli v2: `cliv2.Tree(app)` in the package `sdk/skills/cliv2`.
+- urfave/cli v3: `cliv3.Tree(root)` in the package `sdk/skills/cliv3`.
+- cobra: copy this converter into the program.
 
-```go
-func skillTree(app *cli.App) skills.Command {
-	return skills.Command{
-		Name: app.Name, Usage: app.Usage, ArgsUsage: app.ArgsUsage,
-		Flags: skillFlags(app.Flags), Commands: skillCommands(app.Commands),
-	}
-}
-
-func skillCommands(cmds []*cli.Command) []skills.Command {
-	var out []skills.Command
-	for _, c := range cmds {
-		if c.Name == "help" || c.Name == "completion" {
-			continue
-		}
-		out = append(out, skills.Command{
-			Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
-			Flags: skillFlags(c.Flags), Commands: skillCommands(c.Subcommands),
-		})
-	}
-	return out
-}
-
-func skillFlags(flags []cli.Flag) []skills.Flag {
-	var out []skills.Flag
-	for _, f := range flags {
-		names := f.Names()
-		if names[0] == "help" || names[0] == "version" {
-			continue
-		}
-		if v, ok := f.(cli.VisibleFlag); ok && !v.IsVisible() {
-			continue
-		}
-		sf := skills.Flag{Name: names[0], Aliases: names[1:]}
-		if d, ok := f.(cli.DocGenerationFlag); ok {
-			sf.Usage, sf.TakesValue = d.GetUsage(), d.TakesValue()
-		}
-		if r, ok := f.(cli.RequiredFlag); ok {
-			sf.Required = r.IsRequired()
-		}
-		out = append(out, sf)
-	}
-	return out
-}
-```
-
-urfave/cli v3 (`skillFlags` is the same as for v2):
-
-```go
-func skillTree(c *cli.Command) skills.Command {
-	return skills.Command{
-		Name: c.Name, Aliases: c.Aliases, Usage: c.Usage, ArgsUsage: c.ArgsUsage, Hidden: c.Hidden,
-		Flags: skillFlags(c.Flags), Commands: skillCommands(c.Commands),
-	}
-}
-
-func skillCommands(cmds []*cli.Command) []skills.Command {
-	var out []skills.Command
-	for _, c := range cmds {
-		if c.Name != "help" && c.Name != "completion" {
-			out = append(out, skillTree(c))
-		}
-	}
-	return out
-}
-```
-
-cobra. Each command gets the flags that it defines, persistent or not (`LocalFlags`). A persistent flag thus shows on the command that defines it, and not again on each child. The words of `Use` after the first word become `ArgsUsage`.
+Each cobra command gets the flags that it defines, persistent or not (`LocalFlags`). A persistent flag thus shows on the command that defines it, and not again on each child. The words of `Use` after the first word become `ArgsUsage`.
 
 ```go
 func skillTree(c *cobra.Command) skills.Command {

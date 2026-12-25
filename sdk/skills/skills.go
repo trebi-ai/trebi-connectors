@@ -1,8 +1,8 @@
 // Package skills prints the skill of a connector program: a guide by task
 // (SKILL.md), optional topics (references/*.md), and a command reference that
 // comes from the command tree of the program. It is the `<bin> skills`
-// command. The package uses no CLI library: each program converts its own
-// tree to a Command.
+// command. The package uses no CLI library: the packages cliv2 and cliv3
+// convert the tree of urfave/cli to a Command.
 package skills
 
 import (
