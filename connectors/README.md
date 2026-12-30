@@ -1,6 +1,6 @@
 # connectors
 
-The source of the programs that the catalog builds and hosts. `whatsapp-cli` and `discord-cli` are channels: they send and receive messages. `github-cli`, `linear-cli`, `notion-cli`, and `microsoft-todo-cli` watch things: they have subscriptions and webhooks, and send no messages. `mailbox` is an operations program: the daemon runs its `op` commands for agents and live sources, and its `serve` reports only the health of the account. `web-cli`, `host-cli`, and `axiom-cli` watch state by poll: a feed or a page, a Linux server over SSH, and the Axiom monitors. They send `state.changed` and `state.recovered` and have no channel. `slack-cli` reads Slack: it sends events and has read-only operations, but it does not send messages. `vnc-cli` controls the screen of another computer and watches it for changes. `plane-cli` watches Plane by poll: it sends work item, comment, intake, and customer changes, and has read-only operations. `bitwarden-cli` and `infisical-cli` are secret sources: they have no events and no channel, and they resolve, list, set, update, and delete secrets for Trebi. Each one is a normal CLI with its own commands, plus a `serve` command that speaks `trebi-connector/1` on stdin and stdout. The Trebi daemon starts `serve` from the `events.command` of the catalog entry. The SDK in `../sdk` does the protocol work. The skill of each CLI is in its catalog entry, and `<cli> skills` prints it.
+The source of the programs that the catalog builds and hosts. `whatsapp-cli` and `discord-cli` are channels: they send and receive messages. `github-cli`, `linear-cli`, `notion-cli`, and `microsoft-todo-cli` watch things: they have subscriptions and webhooks, and send no messages. `mailbox` is an operations program: the daemon runs its `op` commands for agents and live sources, and its `serve` reports only the health of the account. `web-cli`, `host-cli`, and `axiom-cli` watch state by poll: a feed or a page, a Linux server over SSH, and the Axiom monitors. They send `state.changed` and `state.recovered` and have no channel. `slack-cli` reads Slack: it sends events and has read-only operations, but it does not send messages. `vnc-cli` controls the screen of another computer and watches it for changes. `plane-cli` watches Plane by poll: it sends work item, comment, intake, and customer changes, and has read-only operations. `bitwarden-cli` and `infisical-cli` are secret sources: they have no events and no channel, and they resolve, list, set, update, and delete secrets for Trebi. `browser-cli` is an operations program with no `serve`: the daemon runs its `run` command for one script on a page. Each other one is a normal CLI with its own commands, plus a `serve` command that speaks `trebi-connector/1` on stdin and stdout. The Trebi daemon starts `serve` from the `events.command` of the catalog entry. The SDK in `../sdk` does the protocol work. The skill of each CLI is in its catalog entry, and `<cli> skills` prints it.
 
 | CLI | Module | Catalog entry |
 |---|---|---|
@@ -19,6 +19,7 @@ The source of the programs that the catalog builds and hosts. `whatsapp-cli` and
 | `plane-cli` | `github.com/trebi-ai/trebi-connectors/connectors/plane-cli` | `catalog/plane` |
 | `bitwarden-cli` | `github.com/trebi-ai/trebi-connectors/connectors/bitwarden-cli` | `catalog/bitwarden` |
 | `infisical-cli` | `github.com/trebi-ai/trebi-connectors/connectors/infisical-cli` | `catalog/infisical` |
+| `browser-cli` | `github.com/trebi-ai/trebi-connectors/connectors/browser-cli` | `catalog/browser` |
 
 Each CLI has `scripts/build.sh [version] [output]`. The catalog workflow runs it on each platform. The root `go.work` builds each CLI against the SDK in the same commit.
 
@@ -189,6 +190,15 @@ The README of each CLI has the details.
 - A failed login gives `auth_required` and stops the connection, so that the server does not block the address.
 - `serve --sandbox` runs the adapter over `vnc/vnctest`, a fake RFB server in the same process.
 
+## browser-cli
+
+- Operation: `run_script`, as `browser-cli run` with a JSON input on stdin. It opens a page in a new tab of the browser of this machine, runs a script on it, and closes the tab, also after an error, a timeout, and a signal.
+- Login: none of its own. The page uses the logins of the browser. When the script calls `loginNeeded()`, the program ends with exit code 77, and Trebi asks the user to log in.
+- The input `BROWSER_ADDRESS` is the debugging address of the browser. The program accepts a loopback address only.
+- No `serve`, no events, and no state.
+
+Warning: browser-cli can do everything that the user can do on the sites where the browser is logged in.
+
 ## Build and test
 
 ```bash
@@ -200,6 +210,7 @@ cd connectors/slack-cli && go test -race ./...
 cd connectors/plane-cli && go test -race ./...
 cd connectors/bitwarden-cli && go test -race ./...
 cd connectors/infisical-cli && go test -race ./...
+cd connectors/browser-cli && go test -race ./...
 ```
 
 ## Release
