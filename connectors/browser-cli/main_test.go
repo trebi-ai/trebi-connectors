@@ -66,11 +66,12 @@ func TestRunLoginNeeded(t *testing.T) {
 }
 
 func TestRunClosesItsTab(t *testing.T) {
-	never := func(scriptCall) any { return nil }
+	never := gives(nil)
 	for _, tc := range []struct {
 		name      string
 		script    func(scriptCall) any
 		loadError string
+		evalError string
 		stop      func(cancel context.CancelFunc)
 		code      int
 		stderr    string
@@ -80,12 +81,18 @@ func TestRunClosesItsTab(t *testing.T) {
 		{name: "script error", script: throws("TypeError: x is null\n    at <anonymous>:3:1"), code: 1, stderr: "error: the script failed: TypeError: x is null\n"},
 		{name: "thrown text", script: throwsText("plain"), code: 1, stderr: "error: the script failed: plain\n"},
 		{name: "page error", loadError: "net::ERR_NAME_NOT_RESOLVED", code: 1, stderr: "shop.example.com did not load: net::ERR_NAME_NOT_RESOLVED"},
-		{name: "timeout", script: never, stop: func(cancel context.CancelFunc) { cancel() }, code: 1},
-		{name: "signal", script: never, stop: func(context.CancelFunc) { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }, code: 1},
+		{name: "page changed before the script", evalError: "Cannot find context", code: 1, stderr: "the page changed"},
+		{name: "page changed", script: gives(refused("Inspected target navigated or closed")), code: 76, stderr: "the page changed before the script ended"},
+		{name: "tab closed", script: gives(tabClosed{}), code: 76, stderr: "the tab closed before the script ended"},
+		{name: "connection lost", script: gives(hangUp{}), code: 76, stderr: "the browser closed the connection"},
+		{name: "result not JSON", script: gives(map[string]any{"result": map[string]any{"value": map[string]string{"bad": "it is a function"}}}), code: 76, stderr: "the result of the script is not JSON: it is a function"},
+		{name: "no result value", script: gives(struct{}{}), code: 76, stderr: "the browser gave no result"},
+		{name: "timeout", script: never, stop: func(cancel context.CancelFunc) { cancel() }, code: 76},
+		{name: "signal", script: never, stop: func(context.CancelFunc) { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }, code: 76},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeBrowser(t, tc.script)
-			f.loadError = tc.loadError
+			f.loadError, f.evalError = tc.loadError, tc.evalError
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			if tc.stop != nil {

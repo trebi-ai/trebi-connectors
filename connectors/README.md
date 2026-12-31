@@ -194,6 +194,7 @@ The README of each CLI has the details.
 
 - Operation: `run_script`, as `browser-cli run` with a JSON input on stdin. It opens a page in a new tab of the browser of this machine, runs a script on it, and closes the tab, also after an error, a timeout, and a signal.
 - Login: none of its own. The page uses the logins of the browser. When the script calls `loginNeeded()`, the program ends with exit code 77, and Trebi asks the user to log in.
+- Unknown end: when the page changes or the browser closes after the script started, the program ends with exit code 76, and Trebi does not run the script again.
 - The input `BROWSER_ADDRESS` is the debugging address of the browser. The program accepts a loopback address only.
 - No `serve`, no events, and no state.
 

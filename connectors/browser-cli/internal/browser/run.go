@@ -61,6 +61,14 @@ func (e *LoginError) Error() string {
 	return text
 }
 
+// UnknownEndError is a fault after the script started: the browser did not
+// tell what the script did.
+type UnknownEndError struct{ Err error }
+
+func (e *UnknownEndError) Error() string { return e.Err.Error() }
+
+func (e *UnknownEndError) Unwrap() error { return e.Err }
+
 // wrapper runs the script (%s) as the body of an async function. The newline
 // after it ends a last "//" comment. A login wins over each other end, so a
 // catch in the script cannot hide it.
@@ -78,9 +86,12 @@ const wrapper = `async function (values) {
       if (!login) throw err;
     }
     if (login) return login;
-    const json = result === undefined ? "null" : JSON.stringify(result);
-    if (json === undefined) throw new Error("the result is not JSON");
-    return { json };
+    try {
+      const json = result === undefined ? "null" : JSON.stringify(result);
+      return json === undefined ? { bad: "it is a " + typeof result } : { json };
+    } catch (err) {
+      return { bad: String(err) };
+    }
   })(async (loginNeeded) => {
 %s
   });
@@ -192,16 +203,20 @@ func (b *Browser) eval(ctx context.Context, session, site string, in Input) (map
 	}, &reply)
 	switch {
 	case err != nil:
-		return nil, pageChanged(err)
+		return nil, &UnknownEndError{pageChanged(err)}
 	case reply.Exception != nil:
 		return nil, fmt.Errorf("the script failed: %s", reply.Exception.text())
 	}
 	var end struct {
 		JSON  string  `json:"json"`
 		Login *string `json:"login"`
+		Bad   string  `json:"bad"`
 	}
 	if err := json.Unmarshal(reply.Result.Value, &end); err != nil {
-		return nil, fmt.Errorf("the browser gave no result: %w", err)
+		return nil, &UnknownEndError{fmt.Errorf("the browser gave no result: %w", err)}
+	}
+	if end.Bad != "" {
+		return nil, &UnknownEndError{fmt.Errorf("the result of the script is not JSON: %s", end.Bad)}
 	}
 	if end.Login != nil {
 		return nil, &LoginError{Site: site, Message: strings.TrimSpace(*end.Login)}
@@ -215,7 +230,7 @@ func shape(text string) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader([]byte(text)))
 	dec.UseNumber()
 	if err := dec.Decode(&v); err != nil {
-		return nil, fmt.Errorf("the result of the script is not JSON: %w", err)
+		return nil, &UnknownEndError{fmt.Errorf("the result of the script is not JSON: %w", err)}
 	}
 	switch v := v.(type) {
 	case nil:

@@ -23,7 +23,8 @@ func RunCommand() *cli.Command {
 		ArgsUsage: " ",
 		Description: "Reads {\"url\", \"script\", \"values\"} as JSON from stdin.\n" +
 			"BROWSER_ADDRESS is the debugging address of the browser. The default is " + defaultAddress + ".\n" +
-			"The exit code 77 means that the page needs a login of a person.",
+			"The exit code 77 means that the page needs a login of a person.\n" +
+			"The exit code 76 means that the script started and its end is not known.",
 		Action: func(c *cli.Context) error {
 			// Trebi stops the program with SIGTERM. The tab must still close.
 			ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)

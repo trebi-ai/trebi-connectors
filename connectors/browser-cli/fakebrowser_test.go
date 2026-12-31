@@ -20,6 +20,8 @@ type fakeBrowser struct {
 	script func(call scriptCall) any
 	// loadError is the error of the page load.
 	loadError string
+	// evalError is the error of the last command before the script.
+	evalError string
 	// started closes when the script starts.
 	started chan struct{}
 
@@ -27,6 +29,16 @@ type fakeBrowser struct {
 	tabs []string
 	urls []string
 }
+
+// Ends of a script that the page does not tell.
+type (
+	refused   string   // the browser refuses the call with this text
+	tabClosed struct{} // the tab closes
+	hangUp    struct{} // the browser closes the connection
+)
+
+// gives is a page whose script ends with v.
+func gives(v any) func(scriptCall) any { return func(scriptCall) any { return v } }
 
 // scriptCall is the function that the program sends to the page.
 type scriptCall struct {
@@ -112,13 +124,26 @@ func (f *fakeBrowser) serveSocket(w http.ResponseWriter, r *http.Request) {
 			after = func() { lifecycle("page", "load") }
 		case "Runtime.evaluate":
 			result = map[string]any{"result": map[string]string{"objectId": "global"}}
+			if f.evalError != "" {
+				result = refused(f.evalError)
+			}
 		case "Runtime.callFunctionOn":
 			var call scriptCall
 			_ = json.Unmarshal(m.Params, &call)
 			close(f.started)
-			if result = f.script(call); result == nil {
+			switch result = f.script(call); result.(type) {
+			case nil:
 				continue
+			case tabClosed:
+				send(map[string]any{"method": "Target.detachedFromTarget", "params": map[string]string{"sessionId": "s1"}})
+				continue
+			case hangUp:
+				return
 			}
+		}
+		if text, ok := result.(refused); ok {
+			send(map[string]any{"id": m.ID, "error": map[string]string{"message": string(text)}, "sessionId": "s1"})
+			continue
 		}
 		send(map[string]any{"id": m.ID, "result": result, "sessionId": "s1"})
 		if after != nil {
@@ -132,30 +157,22 @@ func (f *fakeBrowser) address() string { return strings.TrimPrefix(f.URL, "http:
 
 // returns is a page whose script returns the JSON text.
 func returns(text string) func(scriptCall) any {
-	return func(scriptCall) any {
-		return map[string]any{"result": map[string]any{"value": map[string]string{"json": text}}}
-	}
+	return gives(map[string]any{"result": map[string]any{"value": map[string]string{"json": text}}})
 }
 
 // asksLogin is a page whose script calls loginNeeded(message).
 func asksLogin(message string) func(scriptCall) any {
-	return func(scriptCall) any {
-		return map[string]any{"result": map[string]any{"value": map[string]string{"login": message}}}
-	}
+	return gives(map[string]any{"result": map[string]any{"value": map[string]string{"login": message}}})
 }
 
 // throws is a page whose script fails.
 func throws(description string) func(scriptCall) any {
-	return func(scriptCall) any {
-		return map[string]any{"result": struct{}{}, "exceptionDetails": map[string]any{
-			"text": "Uncaught (in promise)", "exception": map[string]string{"description": description}}}
-	}
+	return gives(map[string]any{"result": struct{}{}, "exceptionDetails": map[string]any{
+		"text": "Uncaught (in promise)", "exception": map[string]string{"description": description}}})
 }
 
 // throwsText is a page whose script throws a text and not an Error.
 func throwsText(text string) func(scriptCall) any {
-	return func(scriptCall) any {
-		value := map[string]string{"type": "string", "value": text}
-		return map[string]any{"result": value, "exceptionDetails": map[string]any{"text": "Uncaught (in promise)", "exception": value}}
-	}
+	value := map[string]string{"type": "string", "value": text}
+	return gives(map[string]any{"result": value, "exceptionDetails": map[string]any{"text": "Uncaught (in promise)", "exception": value}})
 }

@@ -39,7 +39,8 @@ A list gives `{"items", "count"}`, an object stays as it is, another value gives
 Trebi runs `browser-cli run` for the operation `run_script`. The program has no `serve` command, no events, and no state.
 
 - Exit code 77: the script called `loginNeeded()`. Stderr holds the text for the person. Trebi ends the step with "Login needed", gives it no other try, and wakes no agent.
-- Exit code 1: each other error, with its text on stderr.
+- Exit code 76: the script started, but its end is not known. The page changed, the tab or the browser closed, a signal came, or the result is not JSON. Trebi does not run the script again, because it can have done its work.
+- Exit code 1: each other error, with its text on stderr: a fault before the script started, or an error that the script threw. A step with `retry` runs again.
 - SIGTERM and SIGINT: the program closes its tab and ends. Trebi sends SIGTERM when the 120 seconds of the operation are over.
 
 `internal/browser` speaks the Chrome DevTools Protocol. The values of a script go in as an argument of a function call, never as a part of the code. The tests use a fake DevTools server, so no test needs a browser. The fake does not run JavaScript: after a change of the wrapper in `internal/browser/run.go`, run the program one time on a real browser with a new profile.

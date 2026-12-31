@@ -18,8 +18,11 @@ import (
 	"github.com/trebi-ai/trebi-connectors/sdk"
 )
 
-// exitLoginNeeded tells Trebi that a person must log in.
-const exitLoginNeeded = 77
+// Exit codes that Trebi knows. Trebi does not try again after them.
+const (
+	exitEndUnknown  = 76 // the script started, and its end is not known
+	exitLoginNeeded = 77 // a person must log in
+)
 
 var version = "dev"
 
@@ -52,6 +55,10 @@ func run(ctx context.Context, app *cli.App, args []string, stderr io.Writer) int
 		return exitLoginNeeded
 	}
 	fmt.Fprintf(stderr, "error: %v\n", err)
+	var unknown *browser.UnknownEndError
+	if errors.As(err, &unknown) {
+		return exitEndUnknown
+	}
 	return 1
 }
 
