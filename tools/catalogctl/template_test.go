@@ -144,6 +144,24 @@ func TestTemplateValidateRules(t *testing.T) {
 	}
 }
 
+// The check does not read the keys of a job, so a job with steps passes and
+// its file goes into the bundle as it is.
+func TestTemplateStepJobValidates(t *testing.T) {
+	file := "---\ntitle: A\nsteps:\n  - {id: count, run: 'ls | wc -l', outputs: {files: {type: integer}}}\n" +
+		"  - {id: tell, prompt: 'Tell {{agent_title}} the count.', inputs: {n: steps.count.files}}\non_fail: alert\n---\n"
+	e, err := LoadTemplate(writeTemplate(t, t.TempDir(), "helper", helperFiles(map[string]string{"jobs/a/JOB.md": file})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := e.Validate(loadSchemaT(t), nil); len(errs) > 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	data, err := e.Bundle()
+	if err != nil || !bytes.Contains(gunzip(t, data), []byte(file)) {
+		t.Fatalf("the bundle does not hold the job: %v", err)
+	}
+}
+
 func TestCheckTreeFunction(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
