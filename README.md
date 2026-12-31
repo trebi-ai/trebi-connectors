@@ -10,7 +10,7 @@ Connectors for [Trebi](https://github.com/trebi-ai/trebi) that live outside the 
 | `templates/` | One folder per agent template: `trebi-template.yaml`, `TEMPLATE.md`, optional `MEMORY.md`, `jobs/`, and `skills/`. Trebi reviews each entry. The official Trebi templates are here. |
 | `schema/` | The manifest JSON Schema. It is vendored byte-identical from `trebi/internal/connectors/manifest/schema.json`. Do not edit it here. `trebi-template.schema.json` is the schema of a template bundle, vendored from `trebi/internal/templates/`. |
 | `sdk/` | The Go SDK for `trebi-connector/1` (module `github.com/trebi-ai/trebi-connectors/sdk`). See `sdk/README.md`. |
-| `connectors/` | The source of the programs that the catalog builds and hosts: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, and `infisical-cli`. Each is a normal CLI plus a `serve` command that speaks the protocol. See `connectors/README.md`. |
+| `connectors/` | The source of the programs that the catalog builds and hosts: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, `infisical-cli`, and `browser-cli`. Each is a normal CLI plus a `serve` command that speaks the protocol; `browser-cli` has operations only, so it has no `serve`. See `connectors/README.md`. |
 | `tools/catalogctl/` | Validates the entries, builds the snapshots, and writes and signs `index.json`. |
 | `scripts/` | `validate.sh` checks the catalog. `publish.sh` uploads the catalog to R2. |
 
@@ -87,7 +87,7 @@ The CLIs in `connectors/` require the SDK by its tag `sdk/vX.Y.Z`. The committed
 (cd sdk && go test ./...)
 (cd connectors/discord-cli && go test ./...)
 (cd connectors/whatsapp-cli && CGO_ENABLED=1 go test -tags sqlite_fts5 ./...)
-for c in github-cli linear-cli notion-cli microsoft-todo-cli mailbox web-cli host-cli axiom-cli slack-cli plane-cli bitwarden-cli infisical-cli; do (cd connectors/$c && go test ./...); done
+for c in github-cli linear-cli notion-cli microsoft-todo-cli mailbox web-cli host-cli axiom-cli slack-cli plane-cli bitwarden-cli infisical-cli browser-cli; do (cd connectors/$c && go test ./...); done
 (cd tools/catalogctl && GOWORK=off go test ./...)
 scripts/validate.sh --skills
 scripts/validate.sh --conformance

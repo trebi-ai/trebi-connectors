@@ -1,0 +1,39 @@
+schema: trebi-connector/1
+name: browser
+title: Browser
+description: "Run your own script on a web page where you are logged in, and use the result in the next step."
+version: 0.1.0
+publisher: trebi
+source: github.com/trebi-ai/trebi-connectors
+license: MIT
+platforms: [darwin/arm64, darwin/amd64, linux/arm64, linux/amd64]
+warning: "A step with this connection can read and do everything that you can do on the sites where you are logged in. While the browser has its address open, each program on this machine can use these logins too, also a run with no access to this connection."
+install:
+  catalog: true
+  bin: browser-cli
+  version_command: browser-cli --version
+setup:
+  inputs:
+    - name: BROWSER_ADDRESS
+      label: Browser address
+      help: "The address where your browser lets other programs in. Your browser must be on this machine, and it must be open when the step runs. Chrome, Edge, and Brave open the address when you start them with the options --remote-debugging-port=9222 and --user-data-dir=<a new folder>. Chrome does not open it for your normal profile, so log in to your sites one time in the new window. To check the address, open http://127.0.0.1:9222/json/version in the browser."
+      required: true
+      default: 127.0.0.1:9222
+actions:
+  operations:
+    - name: run_script
+      label: Run a script in the browser
+      description: "Open a page in a new tab of the logged-in browser, run a script on it, and close the tab. A list gives items and count, an object gives its fields, and another value gives value."
+      readonly: false
+      default: on
+      command: [browser-cli, run]
+      stdin: json
+      output: json
+      timeout: 120s
+      input:
+        type: object
+        properties:
+          url: {type: string, description: The page to open.}
+          script: {type: string, description: "JavaScript that runs in the page. Return an object or a list."}
+          values: {type: object, description: "Values for the script. It reads them as values.<name>."}
+        required: [url, script]
