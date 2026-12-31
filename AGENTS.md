@@ -9,7 +9,7 @@ Instructions for humans and coding agents who work in `trebi-connectors`.
 - The public catalog. Trebi writes and reviews every entry. CI signs and publishes it to `catalog.trebi.ai`.
 - The public template catalog: agent templates in `templates/`. Trebi reviews each entry. CI builds one bundle for each version, signs a separate template index, and publishes both to the same bucket. The connector index does not change. A later ticket can rename the repository to `trebi-catalog`.
 - The Go SDK for the `trebi-connector/1` protocol.
-- The source of the programs that the catalog builds: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, and `infisical-cli`.
+- The source of the programs that the catalog builds: `whatsapp-cli`, `discord-cli`, `github-cli`, `linear-cli`, `notion-cli`, `microsoft-todo-cli`, `mailbox`, `web-cli`, `host-cli`, `axiom-cli`, `slack-cli`, `vnc-cli`, `plane-cli`, `bitwarden-cli`, `infisical-cli`, and `browser-cli`.
 
 The daemon owns the protocol, the manifest schema, and the conformance checks. This repository implements them. `README.md` has the publish flow and the SDK release steps.
 
